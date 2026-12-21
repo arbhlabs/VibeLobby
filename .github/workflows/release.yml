@@ -1,0 +1,50 @@
+name: Build desktop installers
+
+on:
+  push:
+    branches: [arbhlabs-agent-usage-pill]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS universal DMG
+            runner: macos-15
+            args: --target universal-apple-darwin --bundles dmg
+          - name: Windows x64 NSIS installer
+            runner: windows-2022
+            args: --target x86_64-pc-windows-msvc --bundles nsis
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.0'
+          cache: npm
+
+      - name: Install Rust targets for the universal Mac binary
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - run: npm ci
+      - run: npm test
+
+      - name: Enable installer bundling for this build
+        run: node -e "require('node:fs').writeFileSync('bundle-ci.json', JSON.stringify({ bundle:{ active:true } }))"
+
+      - uses: tauri-apps/tauri-action@v1
+        with:
+          args: --config bundle-ci.json ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
