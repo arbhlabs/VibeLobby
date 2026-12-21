@@ -9,8 +9,10 @@ import {
   diffScreen,
   formatDuration,
   sameLines,
+  usageLevel,
   visibleRows,
   type Row,
+  type UsageSnapshot,
 } from "../lib/agentView";
 
 type Turn = {
@@ -165,6 +167,12 @@ export default function AgentChat({
   ready,
   lines,
   busy,
+  usage,
+  usageObservedAt,
+  checkingUsage,
+  usageCommand,
+  usageCheckBlocked,
+  onCheckUsage,
   onSend,
   onOpenTerminal,
   notice,
@@ -176,6 +184,12 @@ export default function AgentChat({
   ready: boolean;
   lines: string[];
   busy: boolean;
+  usage: UsageSnapshot | null;
+  usageObservedAt: number | null;
+  checkingUsage: boolean;
+  usageCommand: string | null;
+  usageCheckBlocked: boolean;
+  onCheckUsage: () => void;
   onSend: (prompt: string) => boolean;
   onOpenTerminal: () => void;
   notice: (message: string) => void;
@@ -220,6 +234,10 @@ export default function AgentChat({
   function submit() {
     const text = draft.trim();
     if (!text) return;
+    if (checkingUsage) {
+      notice("Wait for the usage check to finish before sending a prompt.");
+      return;
+    }
     if (!ready) {
       notice("The shell is still starting — try again in a second.");
       return;
@@ -355,7 +373,7 @@ export default function AgentChat({
           <button
             className="send"
             type="submit"
-            disabled={!draft.trim() || !ready}
+            disabled={!draft.trim() || !ready || checkingUsage}
             title={`Send to ${agentLabel}`}
             aria-label={`Send to ${agentLabel}`}
           >
@@ -364,6 +382,25 @@ export default function AgentChat({
         </div>
         <div className="composer-foot">
           <span className="hint">Enter to send · Shift+Enter new line</span>
+          {usage ? (
+            <span
+              className={`usage-pill ${usageLevel(usage.percentRemaining)}`}
+              title={`${usage.rawHint}${usageObservedAt ? ` | Observed ${new Date(usageObservedAt).toLocaleString()}` : ""}`}
+            >
+              <span className="usage-label">{usage.label}</span>
+              {usageObservedAt && <span className="usage-time">observed {new Date(usageObservedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}
+            </span>
+          ) : usageCommand ? (
+            <button
+              type="button"
+              className="usage-check"
+              disabled={!ready || busy || active || usageCheckBlocked || checkingUsage}
+              title={`Send ${usageCommand} to ${agentLabel} when the session is idle`}
+              onClick={onCheckUsage}
+            >
+              {checkingUsage ? "Checking usage..." : "Check usage"}
+            </button>
+          ) : null}
           <button
             type="button"
             className="ctx-btn"

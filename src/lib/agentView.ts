@@ -11,6 +11,91 @@ export type Row = {
   error?: boolean;
 };
 
+export type UsageSnapshot = {
+  label: string;
+  percentRemaining?: number;
+  resetText?: string;
+  rawHint: string;
+};
+
+const resetPattern = /\bresets?\s+(?:in|at|on)\s+[^|│\r\n]+/i;
+
+export function usageCommand(agent: string): string | null {
+  if (agent === "claude") return "/status";
+  if (agent === "codex" || agent === "opencode") return "/usage";
+  return null;
+}
+
+export function usageLevel(percentRemaining?: number): "critical" | "low" | "normal" {
+  if (percentRemaining !== undefined && percentRemaining < 10) return "critical";
+  if (percentRemaining !== undefined && percentRemaining < 25) return "low";
+  return "normal";
+}
+
+export function usageScreenDelta(previous: string[], next: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const line of previous) counts.set(line, (counts.get(line) ?? 0) + 1);
+  return next.filter((line) => {
+    const count = counts.get(line) ?? 0;
+    if (!count) return true;
+    counts.set(line, count - 1);
+    return false;
+  });
+}
+
+/** Reads only explicit usage lines. Token and context counts are not account quota. */
+export function parseUsage(lines: string[], previous: UsageSnapshot | null = null): UsageSnapshot | null {
+  let latest = previous;
+  let found = false;
+  for (const raw of lines) {
+    const line = raw
+      .replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "")
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/^[\s│┃╭╰├└⎿●•◆]+|[\s│┃╮╯┤┘]+$/g, "")
+      .trim();
+    if (!line) continue;
+    const resetText = resetPattern.exec(line)?.[0].trim();
+    const withoutReset = line.replace(resetPattern, "").trim();
+    const window = /\b(?:5[\s-]*(?:h|hours?)|five[\s-]*hour|weekly|week(?:ly)?|7[\s-]*(?:d|days?))\b/i.exec(withoutReset)?.[0];
+    const numberPercent = "(?<![\\d.-])(\\d{1,3}(?:\\.\\d+)?)\\s*%";
+    const leftPercent = new RegExp(`${numberPercent}\\s*(?:remaining|left|available)\\b|\\b(?:remaining|left|available)\\s*:?\\s*${numberPercent}`, "i").exec(withoutReset);
+    const usedPercent = new RegExp(`${numberPercent}\\s*(?:used|utili[sz]ed)\\b|\\b(?:used|utili[sz]ed)\\s*:?\\s*${numberPercent}`, "i").exec(withoutReset);
+    const genericPercent = new RegExp(numberPercent).exec(withoutReset);
+    const percentage = leftPercent?.[1] ?? leftPercent?.[2] ?? usedPercent?.[1] ?? usedPercent?.[2] ?? genericPercent?.[1];
+    const remaining = !!leftPercent;
+    const used = !!usedPercent;
+    const quota = /\b(?:quota|credits?|rate[\s-]*limit|limit|usage)\b/i.test(withoutReset) || !!window;
+    const bareRemaining = /^(?:\d{1,3}(?:\.\d+)?\s*%\s*(?:remaining|left|available)|(?:remaining|left|available)\s*:?\s*\d{1,3}(?:\.\d+)?\s*%)$/i.test(withoutReset);
+    const context = /\bcontext\b/i.test(withoutReset);
+    let snapshot: UsageSnapshot | null = null;
+    if (percentage !== undefined && Number(percentage) <= 100 && (context || (quota && (remaining || used)) || bareRemaining)) {
+      const value = Number(percentage);
+      if (context) {
+        snapshot = { label: `Context ${percentage}%${remaining ? " left" : used ? " used" : ""}`, rawHint: line };
+      } else {
+        const percentRemaining = remaining ? value : 100 - value;
+        snapshot = { label: `${window ? `${window} ` : ""}${percentRemaining}% left`, percentRemaining, rawHint: line };
+      }
+    } else if (/\b(?:(?:session|total)\s+cost\b|cost\s*:)/i.test(withoutReset) && /(?:[$€£]\s*\d|\d+\s*(?:USD|EUR))/i.test(withoutReset)) {
+      snapshot = { label: withoutReset, rawHint: line };
+    } else if (/\b(?:tokens?\s+(?:used|consumed)|(?:total\s+)?tokens?\s*:\s*[\d,.]+|token\s+usage\s*:\s*[\d,.]+|(?:used|consumed)\s+[\d,.]+\s*[kKmM]?\s+tokens?|[\d,.]+\s*[kKmM]?\s+tokens?\s+(?:used|consumed))\b/i.test(withoutReset)) {
+      snapshot = { label: withoutReset, rawHint: line };
+    } else if (!withoutReset.includes("%") && /\b(?:quota|credits?)\b/i.test(withoutReset) && /\b(?:left|remaining|available)\b/i.test(withoutReset) && /\d/.test(withoutReset)) {
+      snapshot = { label: withoutReset, rawHint: line };
+    }
+    if (snapshot) {
+      latest = { ...snapshot, ...(resetText ? { resetText } : {}) };
+      found = true;
+    } else if (resetText && latest && (found || !withoutReset)) {
+      latest = { ...latest, resetText, rawHint: `${latest.rawHint} | ${line}` };
+    }
+  }
+  if (latest && previous && latest.label === previous.label &&
+      latest.percentRemaining === previous.percentRemaining &&
+      latest.resetText === previous.resetText && latest.rawHint === previous.rawHint) return previous;
+  return latest;
+}
+
 const TOOL_NAMES =
   "Read|Write|Edit|MultiEdit|Bash|Glob|Grep|Task|Agent|WebFetch|WebSearch|TodoWrite|NotebookEdit|LS|BashOutput|KillShell|Update|Create|Search|Shell|Run|Exec|View|apply_patch";
 const toolStart = new RegExp(`^[⏺●◆▸✎]\\s*(${TOOL_NAMES})\\b`);

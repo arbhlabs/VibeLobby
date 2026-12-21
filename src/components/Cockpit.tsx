@@ -15,6 +15,7 @@ import { useRoomSocket } from "../hooks/useRoomSocket";
 import { useAgentScreen } from "../hooks/useAgentScreen";
 import { excludeBus, onFileTouched, startWatching, stopWatching } from "../lib/tauriApi";
 import { agentCommand, agentInfo, icons } from "../lib/agents";
+import { usageCommand } from "../lib/agentView";
 import {
   buildLaunchLine,
   cloneProfile,
@@ -78,6 +79,8 @@ export default function Cockpit({
   const [unread, setUnread] = useState(0);
   const [shellReady, setReady] = useState(false);
   const [queued, setQueued] = useState<string | null>(null);
+  const [checkingUsage, setCheckingUsage] = useState(false);
+  const usageCheckStarted = useRef(0);
   const log = useRef<Line[]>([]);
   const names = useRef(new Map<string, string>());
   const [acknowledged, acknowledge] = useState(0);
@@ -223,6 +226,17 @@ export default function Cockpit({
   }, [queued, screen.lastOutput]);
 
   useEffect(() => {
+    if (!checkingUsage) return;
+    const timer = setInterval(() => {
+      const elapsed = Date.now() - usageCheckStarted.current;
+      if (!queued && !screen.busy && elapsed > 2000 &&
+          (screen.lastOutput.current > usageCheckStarted.current || elapsed > 15000))
+        setCheckingUsage(false);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [checkingUsage, queued, screen.busy, screen.lastOutput]);
+
+  useEffect(() => {
     let stopped = false;
     let off: (() => void) | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -309,6 +323,7 @@ export default function Cockpit({
   function restartSession() {
     launched.current = false;
     setQueued(null);
+    setCheckingUsage(false);
     screen.reset();
     setReady(false);
   }
@@ -597,7 +612,22 @@ export default function Cockpit({
                 ready={shellReady}
                 lines={screen.lines}
                 busy={screen.busy}
-                onSend={sendPrompt}
+                usage={screen.usage}
+                usageObservedAt={screen.usageObservedAt}
+                checkingUsage={checkingUsage}
+                usageCommand={usageCommand(preset)}
+                usageCheckBlocked={queued !== null}
+                onCheckUsage={() => {
+                  const check = usageCommand(preset);
+                  if (!check || checkingUsage || screen.busy || queued !== null) return;
+                  if (sendPrompt(check)) {
+                    usageCheckStarted.current = Date.now();
+                    setCheckingUsage(true);
+                  } else {
+                    notice("Could not send the usage command. Open Raw Terminal to check the shell.");
+                  }
+                }}
+                onSend={(text) => !checkingUsage && sendPrompt(text)}
                 onOpenTerminal={() => setTab("terminal")}
                 notice={notice}
               />
@@ -631,6 +661,10 @@ export default function Cockpit({
                 onLaunch={launch}
                 onExit={() => {
                   launched.current = false;
+                  setReady(false);
+                  setQueued(null);
+                  setCheckingUsage(false);
+                  screen.reset();
                   setPresence("done");
                 }}
               />

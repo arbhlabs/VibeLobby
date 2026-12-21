@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Terminal } from "@xterm/xterm";
-import { busyMarker, sameLines } from "../lib/agentView";
+import { busyMarker, parseUsage, sameLines, usageScreenDelta, type UsageSnapshot } from "../lib/agentView";
 
 function readScreen(terminal: Terminal): string[] {
   const buffer = terminal.buffer.active;
@@ -23,9 +23,11 @@ function readScreen(terminal: Terminal): string[] {
 export function useAgentScreen() {
   const terminal = useRef<Terminal | null>(null);
   const lastOutput = useRef(0);
-  const [state, setState] = useState<{ lines: string[]; busy: boolean }>({
+  const [state, setState] = useState<{ lines: string[]; busy: boolean; usage: UsageSnapshot | null; usageObservedAt: number | null }>({
     lines: [],
     busy: false,
+    usage: null,
+    usageObservedAt: null,
   });
 
   useEffect(() => {
@@ -34,9 +36,11 @@ export function useAgentScreen() {
     const timer = setInterval(() => {
       const lines = readScreen(mirror);
       const busy = Date.now() - lastOutput.current < 1800 || busyMarker(lines);
-      setState((prev) =>
-        prev.busy === busy && sameLines(prev.lines, lines) ? prev : { lines, busy },
-      );
+      setState((prev) => {
+        if (prev.busy === busy && sameLines(prev.lines, lines)) return prev;
+        const usage = parseUsage(usageScreenDelta(prev.lines, lines), prev.usage);
+        return { lines, busy, usage, usageObservedAt: usage !== prev.usage ? Date.now() : prev.usageObservedAt };
+      });
     }, 180);
     return () => {
       clearInterval(timer);
@@ -53,9 +57,9 @@ export function useAgentScreen() {
   const reset = useCallback(() => {
     lastOutput.current = 0;
     terminal.current?.reset();
-    setState({ lines: [], busy: false });
+    setState({ lines: [], busy: false, usage: null, usageObservedAt: null });
   }, []);
 
   const lastOutputRef: MutableRefObject<number> = lastOutput;
-  return { lines: state.lines, busy: state.busy, feed, reset, lastOutput: lastOutputRef };
+  return { ...state, feed, reset, lastOutput: lastOutputRef };
 }

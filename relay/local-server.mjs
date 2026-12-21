@@ -35,4 +35,5 @@ server.on("upgrade", (req, stream, head) => {
   });
 });
 
-server.listen(8787, "127.0.0.1", () => console.log("VibeLobby relay ws://127.0.0.1:8787/ws/:roomCode"));
+server.listen(Number(process.env.VIBELOBBY_RELAY_PORT ?? 8787), "127.0.0.1", () =>
+  console.log(`VibeLobby relay ws://127.0.0.1:${server.address().port}/ws/:roomCode`));

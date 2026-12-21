@@ -141,6 +141,7 @@ const TerminalPane = forwardRef<
             title="Restart the shell"
             onClick={() => {
               fail("");
+              exited.current();
               retry(attempt + 1);
             }}
           >
@@ -155,6 +156,7 @@ const TerminalPane = forwardRef<
           <button
             onClick={() => {
               fail("");
+              exited.current();
               retry(attempt + 1);
             }}
           >

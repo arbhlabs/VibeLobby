@@ -85,22 +85,28 @@ async function exercise(t, base) {
   assert.equal((await once(c.ws, "close"))[0], 1007);
 }
 
-function local() {
-  return spawn(process.execPath, ["relay/local-server.mjs"], { windowsHide: true, stdio: ["ignore", "pipe", "inherit"] });
+function local(port = 0) {
+  return spawn(process.execPath, ["relay/local-server.mjs"], {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, VIBELOBBY_RELAY_PORT: String(port) },
+  });
 }
 
 test("Node relay, hook reconnect and cleanup", { timeout: 25000 }, async t => {
   let process = local();
   t.after(() => process.kill());
-  await once(process.stdout, "data");
-  const base = "ws://127.0.0.1:8787";
-  const health = await fetch("http://127.0.0.1:8787/health");
+  const [output] = await once(process.stdout, "data");
+  const port = Number(/127\.0\.0\.1:(\d+)/.exec(String(output))?.[1]);
+  assert.ok(port > 0);
+  const base = `ws://127.0.0.1:${port}`;
+  const health = await fetch(`http://127.0.0.1:${port}/health`);
   assert.equal(health.status, 200);
   assert.equal(health.headers.get("access-control-allow-origin"), "*");
   assert.deepEqual(await health.json(), { ok: true });
   await exercise(t, base);
   let current;
-  function Probe() { current = useRoomSocket("hook", player("probe")); return null; }
+  function Probe() { current = useRoomSocket("hook", player("probe"), base); return null; }
   let view;
   act(() => { view = create(React.createElement(Probe)); });
   t.after(() => act(() => view.unmount()));
@@ -113,7 +119,7 @@ test("Node relay, hook reconnect and cleanup", { timeout: 25000 }, async t => {
   await until(() => current.status === "reconnecting");
   assert.equal(current.chat("offline"), false);
   assert.equal(current.locks.length, 0);
-  process = local();
+  process = local(port);
   await once(process.stdout, "data");
   await until(() => current.status === "connected");
   assert.equal(current.room.players.length, 1);
