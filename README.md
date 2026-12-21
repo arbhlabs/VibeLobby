@@ -11,7 +11,9 @@
 
 ## Demo
 
-[Watch the 45-second VibeLobby V3 launch video (MP4)](https://raw.githubusercontent.com/arbhlabs/VibeLobby/main/docs/assets/vibelobby-demo.mp4)
+**VibeLobby V3 launch video · 45 seconds**
+
+https://github.com/user-attachments/assets/218a472b-6f2d-461b-bd98-6c4da708d25f
 
 | Lobby | Cockpit |
 | --- | --- |
