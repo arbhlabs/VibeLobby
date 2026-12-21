@@ -47,7 +47,7 @@ Use Git to exchange source changes. The Node relay forgets rooms on exit. Cloudf
 
 ## 5-second local quickstart
 
-Install Node.js 22.18+, npm, Git, Rust and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). First installs and Rust builds take longer. The Windows debug build was smoke-tested. macOS is a target and still needs runtime verification.
+Install Node.js 22.18+, npm, Git, Rust and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). First installs and Rust builds take longer.
 
 ```sh
 npm install
@@ -78,6 +78,30 @@ The included SQLite Durable Object supports [Workers Free limits](https://develo
 3. Change the printed Worker origin from `https://` to `wss://`. Paste it under **Advanced → Relay URL** on each client without a room path.
 
 **Use trusted rooms only.** Anyone with the endpoint and room code can join, see shared paths and messages, and change shared notes. The relay has no authentication. Back up existing notes before joining, keep secrets out of the bus and review synced instructions before sharing them with agents.
+
+## What we verified
+
+| Check | Result |
+| --- | --- |
+| Local room smoke test | Two simulated clients joined from separate dummy Git checkouts on `main`. Both saw presence updates and back-to-back touches on `src/App.tsx`. The relay preserved the exact `.agent-bus.md` payload and synced the 15-minute timer, chaos setting, and chat. A third client received current membership, notes, timer, and chaos in its first snapshot. |
+| Node and Cloudflare relay tests | 4 passed. Coverage includes reconnects, local Cloudflare workerd with SQLite, lock expiry, and room state restoration. |
+| Rust tests | 4 passed. Coverage includes workspace and CLI discovery, file watching, Git with a local remote, and PTY startup and exit. |
+| Windows desktop | Two debug executable instances opened concurrently, rendered windows on an isolated desktop, and were still running after three seconds. |
+| Frontend and relay checks | TypeScript, Vite production build, and relay syntax checks passed. |
+
+The smoke test used synthetic fixtures with a dummy README and `src/App.tsx` in each checkout. macOS runtime testing and a live Cloudflare deployment were outside this run.
+
+To reproduce the automated checks, free port 8787 first, then run these from the project root.
+
+```sh
+node --check relay/local-server.mjs
+npm test
+cargo test --manifest-path src-tauri/Cargo.toml
+npm run check:relay
+npm run build
+```
+
+[Relay tests and fixtures](tests/relay.test.mjs) · [Rust tests and fixtures](src-tauri/src/tests.rs)
 
 ## Contributing & MIT License
 
