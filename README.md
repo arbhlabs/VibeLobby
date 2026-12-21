@@ -11,7 +11,11 @@
 
 ## Demo
 
-*45-second demo video/GIF and screenshots coming soon.*
+[Watch the 45-second VibeLobby V3 launch video (MP4)](https://raw.githubusercontent.com/arbhlabs/VibeLobby/main/docs/assets/vibelobby-demo.mp4)
+
+| Lobby | Cockpit |
+| --- | --- |
+| ![VibeLobby Lobby with agent presets, room code, and repository picker](docs/assets/lobby.png) | ![VibeLobby Cockpit with teammate presence, shared notes, session timeline, and terminal](docs/assets/cockpit.png) |
 
 ## Why VibeLobby?
 
