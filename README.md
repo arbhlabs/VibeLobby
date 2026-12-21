@@ -4,10 +4,10 @@
 
 [![MIT License](https://img.shields.io/badge/license-MIT-22863a)](LICENSE)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24c8db?logo=tauri)](https://v2.tauri.app/)
-[![Windows and macOS](https://img.shields.io/badge/desktop-Windows%20%2F%20macOS-526477)](#5-second-local-quickstart)
+[![Windows and macOS](https://img.shields.io/badge/desktop-Windows%20%2F%20macOS-526477)](#local-quickstart)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-8250df)](#contributing--mit-license)
 
-[Run locally](#5-second-local-quickstart) · [Host a relay](#2-minute-free-cloudflare-deploy) · [Architecture](docs/ARCHITECTURE.md)
+[Run locally](#local-quickstart) · [Host a relay](#2-minute-free-cloudflare-deploy) · [Architecture](docs/ARCHITECTURE.md)
 
 ## Demo
 
@@ -45,11 +45,13 @@ Local shell, Git, files               Local shell, Git, files
 
 Use Git to exchange source changes. The Node relay forgets rooms on exit. Cloudflare persists notes, timer and challenge state.
 
-## 5-second local quickstart
+## Local quickstart
 
 Install Node.js 22.18+, npm, Git, Rust and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). First installs and Rust builds take longer.
 
 ```sh
+git clone https://github.com/arbhlabs/VibeLobby.git
+cd VibeLobby
 npm install
 node relay/local-server.mjs
 ```
@@ -81,6 +83,9 @@ The included SQLite Durable Object supports [Workers Free limits](https://develo
 
 ## What we verified
 
+<details>
+<summary>Verification results & automated test suite</summary>
+
 | Check | Result |
 | --- | --- |
 | Local room smoke test | Two simulated clients joined from separate dummy Git checkouts on `main`. Both saw presence updates and back-to-back touches on `src/App.tsx`. The relay preserved the exact `.agent-bus.md` payload and synced the 15-minute timer, chaos setting, and chat. A third client received current membership, notes, timer, and chaos in its first snapshot. |
@@ -102,6 +107,8 @@ npm run build
 ```
 
 [Relay tests and fixtures](tests/relay.test.mjs) · [Rust tests and fixtures](src-tauri/src/tests.rs)
+
+</details>
 
 ## Contributing & MIT License
 
