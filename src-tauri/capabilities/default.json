@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "VibeLobby local desktop window",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:default", "fs:default", "fs:allow-write-text-file", "shell:default", "pty:default"]
+}

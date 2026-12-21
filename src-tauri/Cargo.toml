@@ -1,0 +1,29 @@
+[package]
+name = "vibelobby"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "vibelobby_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-pty = "0.3.1"
+serde = { version = "1", features = ["derive"] }
+notify = "8"
+tempfile = "3"
+which = "8"
+dunce = "1"
+
+[profile.dev]
+debug = 0
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+serde_json = "1"

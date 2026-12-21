@@ -1,0 +1,45 @@
+{
+  "name": "vibelobby",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "workspaces": [
+    "relay"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "tauri": "tauri",
+    "relay": "node relay/local-server.mjs",
+    "check:relay": "tsc --noEmit -p relay",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "@xterm/addon-fit": "^0.11",
+    "@xterm/addon-web-links": "^0.12",
+    "@xterm/xterm": "^6",
+    "lucide-react": "^1.94.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tauri-pty": "0.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^24",
+    "@types/react": "^18",
+    "@types/react-dom": "^18",
+    "@vitejs/plugin-react": "^6",
+    "react-test-renderer": "^18.3.1",
+    "tailwindcss": "^4",
+    "typescript": "~5.9.3",
+    "vite": "^8"
+  }
+}

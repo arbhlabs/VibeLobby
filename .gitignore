@@ -1,0 +1,21 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+.wrangler/
+.dev.vars*
+.env*
+*.log
+.DS_Store
+Thumbs.db
+
+# Local QA and temporary artifacts
+tmp/
+temp/
+.qa/
+qa-artifacts/
+vibelobby-qa-*/
+vibelobby-qa-*.mjs
+*.tmp
+*.bak
+*.swp
