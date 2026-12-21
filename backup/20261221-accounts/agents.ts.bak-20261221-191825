@@ -1,0 +1,78 @@
+import {
+  Asterisk,
+  Bot,
+  Box,
+  Hexagon,
+  Terminal,
+  type LucideIcon,
+} from "lucide-react";
+import type { Agent } from "../types/protocol";
+
+export type AgentInfo = {
+  key: Agent;
+  label: string;
+  subtitle: string;
+  /** CLI typed into the local shell; absent for a custom command line. */
+  command?: string;
+  placeholder: string;
+  icon: LucideIcon;
+};
+
+export const agentList: AgentInfo[] = [
+  {
+    key: "claude",
+    label: "Claude Code",
+    subtitle: "Anthropic CLI · deep multi-file edits",
+    command: "claude",
+    placeholder: "Ask Claude Code to build…",
+    icon: Asterisk,
+  },
+  {
+    key: "codex",
+    label: "Codex",
+    subtitle: "OpenAI CLI · fast, focused changes",
+    command: "codex",
+    placeholder: "Ask Codex to build…",
+    icon: Hexagon,
+  },
+  {
+    key: "opencode",
+    label: "OpenCode",
+    subtitle: "Open-source CLI · any model",
+    command: "opencode",
+    placeholder: "Ask OpenCode to build…",
+    icon: Box,
+  },
+  {
+    key: "ollama",
+    label: "Ollama",
+    subtitle: "Local model · works offline",
+    command: "ollama",
+    placeholder: "Ask Ollama to build…",
+    icon: Bot,
+  },
+  {
+    key: "custom",
+    label: "Custom CLI",
+    subtitle: "Any command line you already run",
+    placeholder: "Ask your agent to build…",
+    icon: Terminal,
+  },
+];
+
+export const pickableAgents = agentList.filter((a) => a.key !== "custom");
+
+export function agentInfo(key: Agent): AgentInfo {
+  return agentList.find((a) => a.key === key) ?? agentList[agentList.length - 1];
+}
+
+export const icons = Object.fromEntries(agentList.map((a) => [a.key, a.icon])) as Record<
+  Agent,
+  LucideIcon
+>;
+
+/** The command line typed into the local shell to start the selected agent. */
+export function agentCommand(key: Agent, custom: string) {
+  if (key === "custom") return custom.trim();
+  return agentInfo(key).command ?? "";
+}

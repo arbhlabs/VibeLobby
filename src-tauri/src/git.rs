@@ -1,10 +1,13 @@
 use crate::{blocking, directory, Reply};
 use serde::Serialize;
 use std::{
+    fs,
     path::Path,
     process::{Command, Output},
     sync::Mutex,
 };
+
+const BUS: &str = ".agent-bus.md";
 
 static COMMIT: Mutex<()> = Mutex::new(());
 
@@ -58,6 +61,39 @@ fn summary(root: &Path) -> Reply<Summary> {
         branch,
         changes: changes.lines().map(str::to_owned).collect(),
     })
+}
+
+/// Add the shared notes file to the repository's local exclude list so the
+/// room bus never shows up in `git status` or gets swept into a push.
+#[tauri::command]
+pub(crate) async fn exclude_bus(root: String) -> Reply<bool> {
+    blocking(move || {
+        let root = directory(root)?;
+        let git = root.join(".git");
+        if !git.is_dir() {
+            return Ok(false);
+        }
+        let info = git.join("info");
+        fs::create_dir_all(&info).map_err(|e| e.to_string())?;
+        let path = info.join("exclude");
+        let existing = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.to_string()),
+        };
+        if existing.lines().any(|line| line.trim() == BUS) {
+            return Ok(true);
+        }
+        let mut next = existing;
+        if !next.is_empty() && !next.ends_with('\n') {
+            next.push('\n');
+        }
+        next.push_str(BUS);
+        next.push('\n');
+        fs::write(&path, next).map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await
 }
 
 #[tauri::command]

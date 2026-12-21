@@ -6,6 +6,15 @@ interface Env { ROOMS: DurableObjectNamespace<Lobby> }
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === "/health") {
+      return new Response('{"ok":true}', {
+        headers: {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+          "cache-control": "no-store",
+        },
+      });
+    }
     const code = route(request.url);
     if (!code) return new Response("Room not found", { status: 404 });
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {

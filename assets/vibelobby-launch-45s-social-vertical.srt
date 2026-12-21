@@ -1,0 +1,112 @@
+1
+00:00:00,000 --> 00:00:01,140
+I invited a friend
+
+2
+00:00:01,140 --> 00:00:01,930
+to vibe code.
+
+3
+00:00:02,000 --> 00:00:03,550
+Who invited the paywall?
+
+4
+00:00:04,000 --> 00:00:05,160
+Meet VibeLobby.
+
+5
+00:00:05,200 --> 00:00:06,420
+A free desktop app
+
+6
+00:00:06,420 --> 00:00:07,530
+where two friends
+
+7
+00:00:07,530 --> 00:00:08,940
+can build the same project.
+
+8
+00:00:09,210 --> 00:00:10,960
+So who pays for the AI?
+
+9
+00:00:11,200 --> 00:00:12,410
+Bring your own.
+
+10
+00:00:12,550 --> 00:00:14,070
+I run Claude on my laptop.
+
+11
+00:00:14,200 --> 00:00:15,770
+You run Codex on yours.
+
+12
+00:00:17,350 --> 00:00:18,220
+But what if we both
+
+13
+00:00:18,220 --> 00:00:19,650
+edit the same file?
+
+14
+00:00:20,250 --> 00:00:22,170
+A No-Nuke warning pops up.
+
+15
+00:00:22,220 --> 00:00:23,730
+Then we give our AI agents
+
+16
+00:00:23,730 --> 00:00:24,730
+one shared note.
+
+17
+00:00:24,740 --> 00:00:26,060
+I’ll build the scoreboard.
+
+18
+00:00:26,320 --> 00:00:27,610
+You handle the timer.
+
+19
+00:00:29,130 --> 00:00:31,430
+Now, wanna turn this into a game?
+
+20
+00:00:32,070 --> 00:00:33,340
+Fifteen minutes.
+
+21
+00:00:33,400 --> 00:00:34,400
+Chaos Mode.
+
+22
+00:00:34,480 --> 00:00:35,600
+Blind Preview.
+
+23
+00:00:35,640 --> 00:00:36,980
+Neither of us can see the app
+
+24
+00:00:36,980 --> 00:00:37,830
+until…
+
+25
+00:00:38,400 --> 00:00:39,260
+Time’s up!
+
+26
+00:00:39,960 --> 00:00:41,280
+No API keys.
+
+27
+00:00:41,310 --> 00:00:42,570
+Free forever.
+
+28
+00:00:42,820 --> 00:00:44,550
+Send this to your coding buddy.
+

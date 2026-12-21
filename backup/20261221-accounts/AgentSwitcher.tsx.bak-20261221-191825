@@ -1,0 +1,90 @@
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { agentInfo, agentList } from "../lib/agents";
+import type { Agent } from "../types/protocol";
+
+export default function AgentSwitcher({
+  agent,
+  custom,
+  onChange,
+}: {
+  agent: Agent;
+  custom: string;
+  onChange: (next: Agent) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const current = agentInfo(agent);
+  const CurrentIcon = current.icon;
+  const options = agentList.filter((a) => a.key !== "custom" || agent === "custom");
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: MouseEvent) => {
+      if (!wrap.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", key);
+    };
+  }, [open]);
+
+  const label =
+    agent === "custom" ? custom.trim().split(/\s/)[0] || "Custom CLI" : current.label;
+
+  return (
+    <div className="switcher" ref={wrap}>
+      <button
+        type="button"
+        className="switcher-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title="Switch which CLI agent runs in your terminal"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="agent-ico small">
+          <CurrentIcon />
+        </span>
+        <span className="sw-label">
+          <small>Your agent</small>
+          <strong>{label}</strong>
+        </span>
+        <ChevronDown />
+      </button>
+      {open && (
+        <div className="menu" role="listbox" aria-label="Choose your agent">
+          {options.map((a) => {
+            const Icon = a.icon;
+            return (
+              <button
+                type="button"
+                key={a.key}
+                role="option"
+                aria-selected={a.key === agent}
+                className={a.key === agent ? "sel" : ""}
+                onClick={() => {
+                  onChange(a.key);
+                  setOpen(false);
+                }}
+              >
+                <Icon />
+                <span>
+                  <strong>{a.label}</strong>
+                  <small>{a.subtitle}</small>
+                </span>
+              </button>
+            );
+          })}
+          <p className="menu-note">
+            Switching restarts the terminal with the other CLI and clears the chat view.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

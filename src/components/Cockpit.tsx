@@ -3,23 +3,47 @@ import {
   Copy,
   Dice5,
   LogOut,
+  MessageSquare,
+  Monitor,
   PanelLeft,
   SquareTerminal,
   TriangleAlert,
+  Users,
   X,
 } from "lucide-react";
 import { useRoomSocket } from "../hooks/useRoomSocket";
-import { onFileTouched, startWatching, stopWatching } from "../lib/tauriApi";
+import { useAgentScreen } from "../hooks/useAgentScreen";
+import { excludeBus, onFileTouched, startWatching, stopWatching } from "../lib/tauriApi";
+import { agentCommand, agentInfo, icons } from "../lib/agents";
+import {
+  buildLaunchLine,
+  cloneProfile,
+  detectPlatform,
+  loadActiveProfileId,
+  loadProfiles,
+  presetIds,
+  relayAgent,
+  removeProfile,
+  saveActiveProfileId,
+  upsertProfile,
+  type AgentProfile,
+  type PresetId,
+} from "../lib/profiles";
 import type { ServerMessage } from "../types/protocol";
-import { icons, type Session } from "./LobbyScreen";
+import type { Session } from "./LobbyScreen";
 import FileTree from "./FileTree";
 import AgentBusPanel from "./AgentBusPanel";
-import TerminalPane from "./TerminalPane";
-import Stage, { type Line } from "./Stage";
+import AgentChat from "./AgentChat";
+import AgentSwitcher, { type SwitchChoice } from "./AgentSwitcher";
+import ProfileModal from "./ProfileModal";
+import TerminalPane, { type TerminalHandle } from "./TerminalPane";
+import { PreviewPane, RoomChat, type Line } from "./Stage";
 import { Battle, Push } from "./RoomTools";
 
 const modifiers = ["Blind Preview", "Swap Alert", "No Undo"];
+const platform = detectPlatform();
 let watcher = Promise.resolve();
+type Tab = "chat" | "room" | "preview" | "terminal";
 
 export default function Cockpit({
   session,
@@ -28,22 +52,52 @@ export default function Cockpit({
   session: Session;
   leave: () => void;
 }) {
-  const { root, code, id, name, agent, custom, endpoint } = session;
+  const {
+    root,
+    code,
+    id,
+    name,
+    agent: sessionAgent,
+    preset: sessionPreset,
+    custom,
+    endpoint,
+  } = session;
   const [sidebar, expand] = useState(true);
+  const [tab, setTab] = useState<Tab>("chat");
+  const [profiles, setProfiles] = useState<AgentProfile[]>(() => loadProfiles());
+  const [profileId, setId] = useState(() => session.profile?.id ?? loadActiveProfileId());
+  const [editing, setEditing] = useState<AgentProfile | null>(null);
+  const [adding, setAdding] = useState<PresetId | null>(null);
   const [revision, refresh] = useState(0);
+  const [busRevision, busRefresh] = useState(0);
   const [message, notice] = useState("");
-  const [warning, warn] = useState("");
+  const [conflict, setConflict] = useState<{ text: string; until: number } | null>(null);
+  const [clock, setClock] = useState(Date.now());
   const [watchError, fail] = useState("");
+  const [gitIgnored, setIgnored] = useState(false);
+  const [unread, setUnread] = useState(0);
+  const [shellReady, setReady] = useState(false);
+  const [queued, setQueued] = useState<string | null>(null);
   const log = useRef<Line[]>([]);
   const names = useRef(new Map<string, string>());
   const [acknowledged, acknowledge] = useState(0);
   const [count, total] = useState(0);
-  function record(
-    player: string,
-    action: string,
-    text = "",
-    time = Date.now(),
-  ) {
+  const screen = useAgentScreen();
+  const shell = useRef<TerminalHandle>(null);
+  const launched = useRef(false);
+  const launchAt = useRef(0);
+  const tabRef = useRef<Tab>("chat");
+  tabRef.current = tab;
+  const account = profiles.find((item) => item.id === profileId) ?? null;
+  const preset: PresetId =
+    account?.agentId ??
+    (presetIds.includes(sessionPreset as PresetId)
+      ? (sessionPreset as PresetId)
+      : (sessionAgent as PresetId));
+  const label = account?.label ?? agentInfo(preset).label;
+  const command = account ? buildLaunchLine(account, platform) : agentCommand(preset, custom);
+
+  function record(player: string, action: string, text = "", time = Date.now()) {
     total(
       log.current.push({
         time: new Date(time).toISOString(),
@@ -83,6 +137,8 @@ export default function Cockpit({
         add("edited", event.path);
         break;
       case "chat":
+        if (event.playerId !== id && tabRef.current !== "room")
+          setUnread((n) => n + 1);
         add("", event.text);
         break;
       case "git_sync":
@@ -107,7 +163,7 @@ export default function Cockpit({
   }
   const socket = useRoomSocket(
     code,
-    { id, name, agent, status: "idle" },
+    { id, name, agent: sessionAgent, status: "idle" },
     endpoint,
     incoming,
   );
@@ -115,20 +171,62 @@ export default function Cockpit({
   const online = status === "connected";
   const active = useRef(locks);
   active.current = locks;
+
   useEffect(() => {
     if (!message) return;
     const timeout = setTimeout(() => notice(""), 5000);
     return () => clearTimeout(timeout);
   }, [message]);
+
   useEffect(() => {
-    if (!warning) return;
-    const timeout = setTimeout(() => warn(""), 14000);
-    return () => clearTimeout(timeout);
-  }, [warning]);
+    if (!conflict) return;
+    setClock(Date.now());
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setClock(now);
+      if (now >= conflict.until) setConflict(null);
+    }, 500);
+    return () => clearInterval(timer);
+  }, [conflict]);
+
+  useEffect(() => {
+    if (tab === "room") setUnread(0);
+  }, [tab]);
+
+  useEffect(() => {
+    let stopped = false;
+    excludeBus(root)
+      .then((ok) => {
+        if (!stopped) setIgnored(ok);
+      })
+      .catch(() => {});
+    return () => {
+      stopped = true;
+    };
+  }, [root]);
+
+  // After launching a CLI, wait for its first paint to go quiet, then type the
+  // prompt the user sent from the chat composer.
+  useEffect(() => {
+    if (queued === null) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - launchAt.current;
+      const quiet = now - screen.lastOutput.current;
+      if (elapsed > 5000 || (elapsed > 900 && quiet > 400)) {
+        clearInterval(timer);
+        setQueued(null);
+        shell.current?.write(queued + "\r");
+      }
+    }, 120);
+    return () => clearInterval(timer);
+  }, [queued, screen.lastOutput]);
+
   useEffect(() => {
     let stopped = false;
     let off: (() => void) | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+    let busTimer: ReturnType<typeof setTimeout> | undefined;
     const touches = new Map<string, number>();
     watcher = watcher
       .then(async () => {
@@ -139,7 +237,13 @@ export default function Cockpit({
             refreshTimer = undefined;
             refresh((n) => n + 1);
           }, 400);
-          if (path === ".agent-bus.md") return;
+          if (path === ".agent-bus.md") {
+            busTimer ??= setTimeout(() => {
+              busTimer = undefined;
+              busRefresh((n) => n + 1);
+            }, 250);
+            return;
+          }
           const now = Date.now();
           if (now - (touches.get(path) ?? 0) < 350) return;
           touches.set(path, now);
@@ -147,12 +251,13 @@ export default function Cockpit({
             (l) => l.playerId !== id && l.path === path && l.expiresAt > now,
           );
           if (others.length) {
+            const lockUntil = Math.max(...others.map((l) => l.expiresAt));
             const alert =
               others.map((l) => names.current.get(l.playerId)).join(", ") +
-              " editing " +
+              " is editing " +
               path +
-              ". Coordinate in .agent-bus.md.";
-            warn(alert);
+              " right now. Coordinate in .agent-bus.md before you both change it.";
+            setConflict({ text: alert, until: Math.max(lockUntil, now + 8000) });
             record(name, "lock warning", alert);
           }
           if (!touchFile(path)) record(name, "edited locally", path);
@@ -165,6 +270,7 @@ export default function Cockpit({
     return () => {
       stopped = true;
       clearTimeout(refreshTimer);
+      clearTimeout(busTimer);
       watcher = watcher
         .then(async () => {
           off?.();
@@ -173,6 +279,109 @@ export default function Cockpit({
         .catch(console.error);
     };
   }, [root, id, name, touchFile]);
+
+  function launch() {
+    const term = shell.current;
+    if (!term || !command) {
+      notice("The shell is still starting…");
+      return;
+    }
+    launched.current = true;
+    term.write(command + "\r");
+    setPresence("active");
+  }
+
+  function sendPrompt(text: string) {
+    const term = shell.current;
+    if (!term) return false;
+    if (!launched.current) {
+      launched.current = true;
+      launchAt.current = Date.now();
+      setQueued(text);
+      term.write(command + "\r");
+    } else {
+      term.write(text + "\r");
+    }
+    setPresence("active");
+    return true;
+  }
+
+  function restartSession() {
+    launched.current = false;
+    setQueued(null);
+    screen.reset();
+    setReady(false);
+  }
+
+  function switchProfile({ profileId: nextId, preset: nextPreset }: SwitchChoice, force = false) {
+    const next = profiles.find((item) => item.id === nextId) ?? null;
+    const target = next?.agentId ?? nextPreset;
+    if (!force && (next?.id ?? "") === profileId && target === preset) return;
+    setId(next?.id ?? "");
+    restartSession();
+    saveActiveProfileId(next?.id ?? "");
+    try {
+      const stored = JSON.parse(localStorage.getItem("vibelobby.preferences") || "{}");
+      localStorage.setItem(
+        "vibelobby.preferences",
+        JSON.stringify({
+          ...stored,
+          agent: relayAgent(target),
+          preset: target,
+          profileId: next?.id ?? "",
+        }),
+      );
+    } catch {
+      /* Preferences are optional. */
+    }
+    notice(
+      `Switched to ${next?.label ?? agentInfo(target).label}. A fresh terminal session started.`,
+    );
+  }
+
+  function saveProfile(next: AgentProfile) {
+    setProfiles(upsertProfile(profiles, next));
+    closeProfileModal();
+    switchProfile({ profileId: next.id, preset: next.agentId }, true);
+  }
+
+  function duplicateProfile(source: AgentProfile) {
+    saveProfile(cloneProfile(source, profiles));
+  }
+
+  function deleteProfile(target: AgentProfile) {
+    if (!window.confirm(`Delete “${target.label}”? The CLI's config folder stays on disk.`)) return;
+    const remaining = removeProfile(profiles, target.id);
+    setProfiles(remaining);
+    closeProfileModal();
+    if (target.id !== profileId) return;
+    const fallback = remaining.find((item) => item.agentId === target.agentId) ?? null;
+    setId(fallback?.id ?? "");
+    restartSession();
+    saveActiveProfileId(fallback?.id ?? "");
+  }
+
+  function addAccount() {
+    setEditing(null);
+    setAdding(preset);
+  }
+
+  function closeProfileModal() {
+    setEditing(null);
+    setAdding(null);
+  }
+
+  function copyRoom() {
+    navigator.clipboard.writeText(code).then(
+      () => notice("Room code copied."),
+      () => notice("Copy failed. Room code " + code),
+    );
+  }
+
+  const conflictSeconds = conflict
+    ? Math.max(0, Math.ceil((conflict.until - clock) / 1000))
+    : 0;
+
   return (
     <main className="cockpit">
       <header className="top">
@@ -185,33 +394,33 @@ export default function Cockpit({
           >
             <PanelLeft />
           </button>
-          <span className="brand hidden xl:flex">
+          <span className="brand">
             <SquareTerminal />
             VibeLobby
           </span>
-          <button
-            title="Copy room code"
-            onClick={() =>
-              navigator.clipboard.writeText(code).then(
-                () => notice("Room code copied."),
-                () => notice("Copy failed. Room code " + code),
-              )
-            }
-          >
+          <button className="code-pill" title="Copy room code" onClick={copyRoom}>
             <code className="truncate max-w-32">{code}</code>
             <Copy />
           </button>
         </div>
-        <Battle
-          timer={room.timer}
-          offset={socket.clockOffset.current}
-          update={socket.setTimer}
-          online={online}
+        <AgentSwitcher
+          preset={preset}
+          profileId={account?.id ?? ""}
+          profiles={profiles}
+          onSelect={switchProfile}
+          onAdd={addAccount}
         />
         <div className="row ml-auto">
+          <Battle
+            timer={room.timer}
+            offset={socket.clockOffset.current}
+            update={socket.setTimer}
+            online={online}
+          />
           <button
             disabled={!online}
             aria-pressed={!!room.chaos}
+            title="Chaos Mode — adds a surprise rule for everyone in the room: Blind Preview, Swap Alert or No Undo."
             onClick={() =>
               socket.setChaos(
                 room.chaos
@@ -237,9 +446,10 @@ export default function Cockpit({
         </div>
       </header>
       <div className="players row">
-        <span className="mono">
+        <span className="relay-inline mono">
+          <i className={"relay-dot " + (online ? "online" : "offline")} />
           {online
-            ? room.players.length + " online"
+            ? "Relay connected"
             : socket.error || status + " · " + endpoint}
         </span>
         {room.players.map((p) => {
@@ -285,27 +495,29 @@ export default function Cockpit({
         </select>
       </div>
       {room.chaos && (
-        <div className="banner">
+        <div className="banner chaos">
           <Dice5 />
-          {room.chaos} ·{" "}
+          <strong>{room.chaos}</strong> ·{" "}
           {room.chaos === "Blind Preview"
-            ? "Live preview disabled"
+            ? "Live preview disabled for everyone"
             : room.chaos === "Swap Alert"
               ? "Trade tasks with a teammate"
               : "Challenge rule: avoid undo"}
         </div>
       )}
-      {watchError && (
-        <p role="alert">File watcher unavailable · {watchError}</p>
-      )}
-      {warning && (
-        <div role="alert" className="banner">
+      {watchError && <p role="alert">File watcher unavailable · {watchError}</p>}
+      {conflict && (
+        <div role="alert" className="banner conflict">
           <TriangleAlert />
-          {warning}
+          <strong>Conflict risk</strong>
+          <span className="conflict-text">{conflict.text}</span>
+          <span className="conflict-count mono">
+            lock active · {conflictSeconds}s
+          </span>
           <button
             className="plain ml-auto"
             title="Dismiss warning"
-            onClick={() => warn("")}
+            onClick={() => setConflict(null)}
           >
             <X />
           </button>
@@ -333,27 +545,110 @@ export default function Cockpit({
           />
           <AgentBusPanel
             acknowledged={acknowledged}
+            revision={busRevision}
             root={root}
             online={online}
             bus={room.bus}
             update={socket.updateBus}
+            gitIgnored={gitIgnored}
           />
         </aside>
-        <Stage
-          code={code}
-          log={log.current}
-          count={count}
-          online={online}
-          chat={socket.chat}
-          blind={room.chaos === "Blind Preview"}
-          notice={notice}
-        />
+        <section className="mainpane">
+          <div className="bar tabs" role="group" aria-label="Workspace views">
+            <button
+              aria-pressed={tab === "chat"}
+              onClick={() => setTab("chat")}
+            >
+              <MessageSquare />
+              Agent Chat
+            </button>
+            <button
+              aria-pressed={tab === "room"}
+              onClick={() => setTab("room")}
+            >
+              <Users />
+              Room Chat
+              <span className="tab-sub">with teammates</span>
+              {unread > 0 && <i className="count-badge">{unread}</i>}
+            </button>
+            <button
+              aria-pressed={tab === "preview"}
+              onClick={() => setTab("preview")}
+            >
+              <Monitor />
+              Live Preview
+            </button>
+            <button
+              aria-pressed={tab === "terminal"}
+              onClick={() => setTab("terminal")}
+            >
+              <SquareTerminal />
+              Raw Terminal
+            </button>
+          </div>
+          <div className="views">
+            <div className="view" hidden={tab !== "chat"}>
+              <AgentChat
+                key={profileId || preset}
+                agentKey={preset}
+                agentLabel={label}
+                command={command}
+                root={root}
+                ready={shellReady}
+                lines={screen.lines}
+                busy={screen.busy}
+                onSend={sendPrompt}
+                onOpenTerminal={() => setTab("terminal")}
+                notice={notice}
+              />
+            </div>
+            {tab === "room" && (
+              <RoomChat
+                log={log.current}
+                count={count}
+                code={code}
+                chat={socket.chat}
+                online={online}
+                notice={notice}
+              />
+            )}
+            {tab === "preview" && (
+              <PreviewPane
+                blind={room.chaos === "Blind Preview"}
+                notice={notice}
+              />
+            )}
+            <div className="view" hidden={tab !== "terminal"}>
+              <TerminalPane
+                ref={shell}
+                key={profileId || preset}
+                root={root}
+                command={command}
+                agentLabel={label}
+                visible={tab === "terminal"}
+                onOutput={screen.feed}
+                onReady={setReady}
+                onLaunch={launch}
+                onExit={() => {
+                  launched.current = false;
+                  setPresence("done");
+                }}
+              />
+            </div>
+          </div>
+        </section>
       </div>
-      <TerminalPane
-        root={root}
-        command={agent === "custom" ? custom : agent}
-        presence={setPresence}
-      />
+      {(editing || adding) && (
+        <ProfileModal
+          preset={(editing?.agentId ?? adding ?? preset) as PresetId}
+          profiles={profiles}
+          editing={editing}
+          onSave={saveProfile}
+          onDuplicate={duplicateProfile}
+          onDelete={deleteProfile}
+          onClose={closeProfileModal}
+        />
+      )}
     </main>
   );
 }

@@ -54,6 +54,64 @@ fn native_watch_filters_and_stops() {
     }
 }
 
+#[test]
+fn bus_file_edits_are_emitted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = crate::directory(tmp.path().display().to_string()).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let state = WatchState::default();
+    state
+        .start(dir.clone(), move |event| {
+            let _ = tx.send(event);
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    fs::write(dir.join(".agent-bus.md"), "- take styles.css").unwrap();
+    let event = rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(event.path, ".agent-bus.md");
+    state.stop().unwrap();
+}
+
+#[test]
+fn git_metadata_churn_does_not_count_as_edit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = crate::directory(tmp.path().display().to_string()).unwrap();
+    fs::create_dir(dir.join(".git")).unwrap();
+    fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let state = WatchState::default();
+    state
+        .start(dir.clone(), move |event| {
+            let _ = tx.send(event);
+        })
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    fs::write(dir.join(".git/HEAD"), "ref: refs/heads/other\n").unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    fs::write(dir.join("index.html"), "rewritten by git checkout").unwrap();
+    fs::write(dir.join(".agent-bus.md"), "notes still flow").unwrap();
+    let event = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(event.path, ".agent-bus.md");
+    let mut leaked = Vec::new();
+    while let Ok(extra) = rx.recv_timeout(Duration::from_millis(600)) {
+        if extra.path != ".agent-bus.md" {
+            leaked.push(extra.path);
+        }
+    }
+    assert!(leaked.is_empty(), "git checkout churn leaked: {leaked:?}");
+    std::thread::sleep(Duration::from_millis(1200));
+    fs::write(dir.join("index.html"), "human edit").unwrap();
+    let mut seen = Vec::new();
+    while let Ok(event) = rx.recv_timeout(Duration::from_secs(2)) {
+        seen.push(event.path);
+        if seen.iter().any(|p| p == "index.html") {
+            break;
+        }
+    }
+    assert!(seen.iter().any(|p| p == "index.html"), "{seen:?}");
+    state.stop().unwrap();
+}
+
 fn setup(dir: &Path, args: &[&str]) -> String {
     let result = Command::new("git")
         .current_dir(dir)
@@ -100,6 +158,32 @@ fn git_local_remote_only() {
             git_commit_push(root, "again".into()).await.unwrap_err(),
             "Nothing to commit"
         );
+    });
+}
+
+#[test]
+fn bus_is_excluded_from_git_status() {
+    block_on(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let root = dir.display().to_string();
+        setup(dir, &["init", "-b", "main"]);
+        assert!(exclude_bus(root.clone()).await.unwrap());
+        write_bus(root.clone(), "- take App.tsx".into())
+            .await
+            .unwrap();
+        assert!(git_status_summary(root.clone())
+            .await
+            .unwrap()
+            .changes
+            .is_empty());
+        assert!(exclude_bus(root.clone()).await.unwrap());
+        let exclude = fs::read_to_string(dir.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches(".agent-bus.md").count(), 1);
+        let other = tempfile::tempdir().unwrap();
+        assert!(!exclude_bus(other.path().display().to_string())
+            .await
+            .unwrap());
     });
 }
 

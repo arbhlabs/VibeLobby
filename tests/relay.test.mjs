@@ -94,6 +94,10 @@ test("Node relay, hook reconnect and cleanup", { timeout: 25000 }, async t => {
   t.after(() => process.kill());
   await once(process.stdout, "data");
   const base = "ws://127.0.0.1:8787";
+  const health = await fetch("http://127.0.0.1:8787/health");
+  assert.equal(health.status, 200);
+  assert.equal(health.headers.get("access-control-allow-origin"), "*");
+  assert.deepEqual(await health.json(), { ok: true });
   await exercise(t, base);
   let current;
   function Probe() { current = useRoomSocket("hook", player("probe")); return null; }
@@ -124,6 +128,9 @@ test("Worker and SQLite Durable Object on workerd", { timeout: 30000 }, async t 
   });
   t.after(() => worker.stop());
   await exercise(t, "ws://127.0.0.1:" + worker.port);
+  const health = await fetch("http://127.0.0.1:" + worker.port + "/health");
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true });
 });
 
 test("locks expire independently per player and path after 30 seconds", () => {

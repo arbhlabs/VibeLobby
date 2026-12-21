@@ -1,5 +1,6 @@
 mod files;
 mod git;
+mod instance;
 mod watcher;
 
 use std::path::PathBuf;
@@ -37,7 +38,8 @@ async fn check_cli(tool: String) -> Reply<bool> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    instance::configure_webview_profile();
+    let result = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
@@ -48,13 +50,20 @@ pub fn run() {
             files::list_files,
             files::read_bus,
             files::write_bus,
+            git::exclude_bus,
             git::git_status_summary,
             git::git_commit_push,
             watcher::start_watching,
             watcher::stop_watching
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run VibeLobby");
+        .run(tauri::generate_context!());
+    if let Err(error) = result {
+        eprintln!("VibeLobby could not start: {error}");
+        eprintln!(
+            "If another VibeLobby is using the same WebView2 profile, close it or set WEBVIEW2_USER_DATA_FOLDER to a free folder."
+        );
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]

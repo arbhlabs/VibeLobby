@@ -10,12 +10,16 @@ export default function AgentBusPanel({
   bus,
   update,
   acknowledged,
+  revision,
+  gitIgnored,
 }: {
   acknowledged: number;
+  revision: number;
   root: string;
   online: boolean;
   bus: string;
   update: (text: string) => boolean;
+  gitIgnored?: boolean;
 }) {
   const [local, setLocal] = useState<string>();
   const [error, fail] = useState("");
@@ -43,6 +47,31 @@ export default function AgentBusPanel({
     }
   }, [online, acknowledged]);
   const conflict = !accepted && !!local && local !== bus;
+  const latest = useRef({ online, bus, local, draft, conflict });
+  latest.current = { online, bus, local, draft, conflict };
+  // A CLI agent or editor wrote .agent-bus.md on disk: read it and share it
+  // with the room, the same way typing in the box does.
+  useEffect(() => {
+    if (!revision) return;
+    let active = true;
+    pending
+      .then(() => readBus(root))
+      .then((value) => {
+        if (!active) return;
+        const s = latest.current;
+        if (!s.online || s.local === undefined || s.draft !== undefined) return;
+        if (s.conflict || value === s.local || value === s.bus || value === queued.current) return;
+        if (update(value)) {
+          sent.current++;
+          edit(value);
+          accept(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [revision, root, update]);
   useEffect(() => {
     if (!online || local === undefined || conflict) return;
     if (!accepted) accept(true);
@@ -83,6 +112,10 @@ export default function AgentBusPanel({
                   : "Syncing…"}
         </small>
       </div>
+      <p className="bus-help" title="Shared handoff notes synced with your friend's agent. Both agents are told to read this file.">
+        Shared handoff notes synced with your friend's agent
+        {gitIgnored ? " · kept out of git status" : ""}
+      </p>
       {error && (
         <div className="p-2 overflow-auto">
           <p role="alert">{error}</p>

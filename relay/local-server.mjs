@@ -5,6 +5,16 @@ import { MAX_FRAME_BYTES } from "../src/types/protocol.ts";
 
 const rooms = new Map();
 const server = createServer((req, res) => {
+  if (req.url === "/health") {
+    res
+      .writeHead(200, {
+        "content-type": "application/json",
+        "access-control-allow-origin": "*",
+        "cache-control": "no-store",
+      })
+      .end('{"ok":true}');
+    return;
+  }
   res.writeHead(route(req.url ?? "/") ? 426 : 404).end();
 });
 const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });

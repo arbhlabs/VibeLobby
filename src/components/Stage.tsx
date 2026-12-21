@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, History, Monitor, RefreshCw, Send } from "lucide-react";
+import { Download, Monitor, RefreshCw, Send, Users } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { loopback } from "./LobbyScreen";
@@ -10,11 +10,11 @@ export type Line = {
   action: string;
   text: string;
 };
-export default function Stage({
+
+export function RoomChat({
   log,
   count,
   code,
-  blind,
   chat,
   online,
   notice,
@@ -22,22 +22,17 @@ export default function Stage({
   log: Line[];
   count: number;
   code: string;
-  blind: boolean;
   chat: (text: string) => boolean;
   online: boolean;
   notice: (message: string) => void;
 }) {
-  const [preview, show] = useState(false);
-  const [url, edit] = useState("http://localhost:5173");
-  const [src, load] = useState(url);
-  const [revision, reload] = useState(0);
   const [text, compose] = useState("");
   const feed = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     const el = feed.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [count, preview]);
+  }, [count]);
   async function download() {
     try {
       const file = await save({
@@ -56,18 +51,15 @@ export default function Stage({
     }
   }
   return (
-    <section className="stage">
-      <div className="bar tabs">
-        <button aria-pressed={!preview} onClick={() => show(false)}>
-          <History />
-          Session Timeline
-        </button>
-        <button aria-pressed={preview} onClick={() => show(true)}>
-          <Monitor />
-          Live Preview
-        </button>
+    <section className="stage room-chat">
+      <div className="bar room-bar">
+        <Users />
+        <span>Room Chat</span>
+        <small className="room-sub">
+          with teammates · messages go to people, never to your AI agent
+        </small>
         <button
-          className="ml-auto plain"
+          className="plain ml-auto"
           title="Export Session Log"
           aria-label="Export Session Log"
           onClick={download}
@@ -76,45 +68,153 @@ export default function Stage({
           <span className="hidden lg:inline">Export Session Log</span>
         </button>
       </div>
-      {preview ? (
-        blind ? (
-          <p className="m-auto">Preview hidden by Blind Preview.</p>
-        ) : (
-          <>
-            <form
-              className="row p-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                try {
-                  const target = new URL(url);
-                  if (
-                    !loopback(target) ||
-                    !["http:", "https:"].includes(target.protocol) ||
-                    target.username ||
-                    target.password ||
-                    target.origin === location.origin
-                  )
-                    throw Error();
-                  load(target.href);
-                  reload(revision + 1);
-                } catch {
-                  notice(
-                    "Use a local HTTP or HTTPS preview server on a separate port.",
-                  );
-                }
-              }}
-            >
-              <input
-                aria-label="Preview URL"
-                className="mono"
-                value={url}
-                onChange={(e) => edit(e.target.value)}
-              />
-              <button title="Load or reload preview">
-                <RefreshCw />
-                Reload
-              </button>
-            </form>
+      <div
+        className="feed"
+        ref={feed}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
+        {!count && (
+          <div className="feed-empty">
+            <p>
+              {online
+                ? "No room activity yet. Say hi to your teammate below — your AI agent lives in the Agent Chat tab."
+                : "Waiting for the relay…"}
+            </p>
+          </div>
+        )}
+        {log.slice(-500).map((line, i) => (
+          <div
+            className={"event" + (line.action === "" ? " chat-line" : "")}
+            key={Math.max(0, count - 500) + i}
+          >
+            <time className="mono">{new Date(line.time).toLocaleTimeString("en-GB")}</time>
+            <div>
+              <strong>{line.player}</strong>
+              {line.action ? " " + line.action + " " : ": "}
+              <span className={line.action === "edited" ? "mono" : ""}>{line.text}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <form
+        className="row p-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (chat(text)) {
+            compose("");
+            follow.current = true;
+          } else notice("Message not sent. Check the relay.");
+        }}
+      >
+        <input
+          aria-label="Message teammates"
+          placeholder={online ? "Message teammates (not your AI agent)…" : "Room chat offline"}
+          maxLength={4096}
+          disabled={!online}
+          value={text}
+          onChange={(e) => compose(e.target.value)}
+        />
+        <button
+          className="primary"
+          disabled={!online || !text.trim()}
+          title="Send to teammates"
+        >
+          <Send />
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export function PreviewPane({
+  blind,
+  notice,
+}: {
+  blind: boolean;
+  notice: (message: string) => void;
+}) {
+  const [url, edit] = useState("http://localhost:5173");
+  const [src, load] = useState(url);
+  const [revision, reload] = useState(0);
+  const [reachable, setReachable] = useState<"checking" | "up" | "down">("checking");
+  useEffect(() => {
+    if (blind) return;
+    let active = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 2500);
+    setReachable("checking");
+    fetch(src, {
+      mode: "no-cors",
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(() => active && setReachable("up"))
+      .catch(() => active && setReachable("down"));
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [blind, src, revision]);
+  return (
+    <section className="stage preview-pane">
+      <div className="bar room-bar">
+        <Monitor />
+        <span>Live Preview</span>
+        <small className="room-sub">local dev server of your repo</small>
+      </div>
+      {blind ? (
+        <p className="m-auto">Preview hidden by Blind Preview.</p>
+      ) : (
+        <>
+          <form
+            className="row p-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              try {
+                const target = new URL(url);
+                if (
+                  !loopback(target) ||
+                  !["http:", "https:"].includes(target.protocol) ||
+                  target.username ||
+                  target.password ||
+                  target.origin === location.origin
+                )
+                  throw Error();
+                load(target.href);
+                reload(revision + 1);
+              } catch {
+                notice(
+                  "Use a local HTTP or HTTPS preview server on a separate port.",
+                );
+              }
+            }}
+          >
+            <input
+              aria-label="Preview URL"
+              className="mono"
+              value={url}
+              onChange={(e) => edit(e.target.value)}
+            />
+            <button title="Load or reload preview">
+              <RefreshCw />
+              Reload
+            </button>
+          </form>
+          {reachable === "down" ? (
+            <div className="m-auto p-6 text-center max-w-md">
+              <p>
+                Nothing answered at <code className="mono">{src}</code>.
+              </p>
+              <p className="mt-2 text-sm">
+                Start a dev server (for example <code>npm run dev</code>) or paste a URL
+                above, then press Reload.
+              </p>
+            </div>
+          ) : (
             <iframe
               title="Local preview"
               className="flex-1 w-full min-h-0"
@@ -122,66 +222,7 @@ export default function Stage({
               src={src}
               sandbox="allow-scripts allow-forms allow-same-origin"
             />
-          </>
-        )
-      ) : (
-        <>
-          <div
-            className="feed"
-            ref={feed}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              follow.current =
-                el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-            }}
-          >
-            {!count && (
-              <p className="p-4">
-                {online
-                  ? "Waiting for room activity…"
-                  : "Waiting for the relay…"}
-              </p>
-            )}
-            {log.slice(-500).map((line, i) => (
-              <div className="event" key={Math.max(0, count - 500) + i}>
-                <time className="mono">
-                  {new Date(line.time).toLocaleTimeString("en-GB")}
-                </time>
-                <div>
-                  <strong>{line.player}</strong> {line.action}{" "}
-                  <span className={line.action === "edited" ? "mono" : ""}>
-                    {line.text}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-          <form
-            className="row p-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (chat(text)) {
-                compose("");
-                follow.current = true;
-              } else notice("Message not sent. Check the relay.");
-            }}
-          >
-            <input
-              aria-label="Chat"
-              placeholder={online ? "Message the room…" : "Chat offline"}
-              maxLength={4096}
-              disabled={!online}
-              value={text}
-              onChange={(e) => compose(e.target.value)}
-            />
-            <button
-              className="primary"
-              disabled={!online || !text.trim()}
-              title="Send message"
-            >
-              <Send />
-            </button>
-          </form>
+          )}
         </>
       )}
     </section>
