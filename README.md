@@ -4,10 +4,22 @@
 
 [![MIT License](https://img.shields.io/badge/license-MIT-22863a)](LICENSE)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24c8db?logo=tauri)](https://v2.tauri.app/)
-[![Windows and macOS](https://img.shields.io/badge/desktop-Windows%20%2F%20macOS-526477)](#local-quickstart)
+[![Windows and macOS](https://img.shields.io/badge/desktop-Windows%20%2F%20macOS-526477)](#download-vibelobby)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-8250df)](#contributing--mit-license)
 
 [Run locally](#local-quickstart) · [Host a relay](#2-minute-free-cloudflare-deploy) · [Architecture](docs/ARCHITECTURE.md)
+
+## Download VibeLobby
+
+[![Download for Mac](https://img.shields.io/badge/Download%20for%20Mac-DMG-24292f?style=for-the-badge&logo=apple)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.1.0-preview.1/VibeLobby_0.1.0_universal.dmg)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-EXE-0078d4?style=for-the-badge)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.1.0-preview.1/VibeLobby_0.1.0_x64-setup.exe)
+
+**Mac (Apple Silicon and Intel).** Open the DMG and drag VibeLobby into Applications. This preview is not notarized, so macOS may block the first launch.
+
+**Windows (x64).** Open the downloaded installer and follow the setup prompts.
+
+After installation, choose a CLI you already have installed. To share a room, connect both apps to the same [relay](#2-minute-free-cloudflare-deploy).
+
 
 ## Demo
 
