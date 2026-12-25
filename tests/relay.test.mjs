@@ -145,6 +145,20 @@ test("locks expire independently per player and path after 30 seconds", () => {
   assert.deepEqual(updateLocks(locks, { type: "leave", playerId: "a" }, 30000), []);
 });
 
+test("room presence keeps every CLI agent name, including Freebuff", () => {
+  const room = new Room();
+  for (const agent of ["freebuff", "opendevin", "copilot", "antigravity"]) {
+    let snapshot;
+    const peer = {
+      send: raw => { snapshot = JSON.parse(raw); },
+      close: () => assert.fail("unexpected close"),
+    };
+    const id = "p-" + agent;
+    room.receive(peer, JSON.stringify({ type: "join", player: { id, name: agent, agent, status: "idle" } }));
+    assert.equal(JSON.parse(JSON.stringify(snapshot)).state.players.find(p => p.id === id).agent, agent);
+  }
+});
+
 test("room reconstruction restores only attached players and persisted data", () => {
   assert.equal(route("//["), undefined);
   assert.equal(route("/ws/abc/extra"), undefined);

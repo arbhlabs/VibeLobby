@@ -9,6 +9,7 @@ import {
   diffScreen,
   formatDuration,
   sameLines,
+  tuiInputReady,
   visibleRows,
 } from "../src/lib/agentView.ts";
 
@@ -94,6 +95,13 @@ test("formatDuration renders mm:ss", () => {
   assert.equal(formatDuration(0), "0:00");
   assert.equal(formatDuration(65_000), "1:05");
   assert.equal(formatDuration(-5), "0:00");
+});
+
+test("tuiInputReady waits for the full-screen TUI composer to paint", () => {
+  assert.equal(tuiInputReady([]), false);
+  assert.equal(tuiInputReady(["███████ ██ ██ ██ ███████", "Loading…"]), false);
+  assert.equal(tuiInputReady(["Chat: New chat", "← for history · ? for help"]), true);
+  assert.equal(tuiInputReady(["Ask Freebuff…"]), true);
 });
 
 test("visibleRows drops terminal chrome", () => {

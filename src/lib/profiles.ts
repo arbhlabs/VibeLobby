@@ -18,6 +18,7 @@ export const presetIds = [
   "opendevin",
   "copilot",
   "antigravity",
+  "freebuff",
   "custom",
 ] as const;
 
@@ -34,6 +35,10 @@ export type Preset = {
   defaultEnvKey: string;
   /** Suggested config folder, written home-relative. */
   configFolder: string;
+  /** One-line first-run hint shown when this CLI is not on PATH. */
+  setup?: string;
+  /** Full-screen terminal UI: show the live terminal in the chat pane. */
+  tui?: boolean;
 };
 
 export const presets: Preset[] = [
@@ -101,6 +106,17 @@ export const presets: Preset[] = [
     configFolder: "~/.antigravity",
   },
   {
+    id: "freebuff",
+    label: "Freebuff",
+    subtitle: "Free coding agent · ads keep it free",
+    command: "freebuff",
+    placeholder: "Ask Freebuff to build…",
+    defaultEnvKey: "FREEBUFF_CONFIG_DIR",
+    configFolder: "~/.config/manicode",
+    setup: "Freebuff is not installed yet. Run `npm install -g freebuff`, then `freebuff login` in a terminal.",
+    tui: true,
+  },
+  {
     id: "custom",
     label: "Custom CLI",
     subtitle: "Any command line you already run",
@@ -144,8 +160,8 @@ export function isSecretKey(key: string) {
   return SECRET_KEY.test(key);
 }
 
-/** Relay players still carry the original five agent keys. */
-const relayAgents: Agent[] = ["claude", "codex", "opencode", "ollama", "custom"];
+/** Every preset has its own relay agent key, so presence shows the real CLI name. */
+const relayAgents: Agent[] = [...presetIds];
 
 export function relayAgent(id: PresetId): Agent {
   return relayAgents.includes(id as Agent) ? (id as Agent) : "custom";

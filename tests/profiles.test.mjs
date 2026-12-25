@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { agents } from "../src/types/protocol.ts";
 import {
   buildEnvPrefix,
   buildLaunchLine,
@@ -17,7 +18,7 @@ import {
 } from "../src/lib/profiles.ts";
 
 test("presets cover every built-in CLI and hint a config env var", () => {
-  for (const id of ["claude", "codex", "opencode", "ollama", "opendevin", "copilot", "antigravity", "custom"]) {
+  for (const id of ["claude", "codex", "opencode", "ollama", "opendevin", "copilot", "antigravity", "freebuff", "custom"]) {
     assert.ok(presetIds.includes(id), id);
     assert.ok(presets.some((preset) => preset.id === id), id);
   }
@@ -25,6 +26,7 @@ test("presets cover every built-in CLI and hint a config env var", () => {
   assert.equal(hint.codex, "CODEX_HOME");
   assert.equal(hint.claude, "CLAUDE_CONFIG_DIR");
   assert.equal(hint.copilot, "GH_CONFIG_DIR");
+  assert.equal(hint.freebuff, "FREEBUFF_CONFIG_DIR");
   assert.equal(hint.custom, "");
 });
 
@@ -178,8 +180,13 @@ test("suggestEnv and relayAgent handle the extended presets", () => {
     key: "GH_CONFIG_DIR",
     value: "%USERPROFILE%\\.config\\gh-2",
   });
-  assert.equal(relayAgent("codex"), "codex");
-  assert.equal(relayAgent("opendevin"), "custom");
-  assert.equal(relayAgent("copilot"), "custom");
-  assert.equal(relayAgent("antigravity"), "custom");
+  for (const id of presetIds) {
+    assert.equal(relayAgent(id), id, id);
+    assert.ok(agents.includes(id), `protocol agents must include ${id}`);
+  }
+
+  const freebuff = newProfile("freebuff", [], "win32");
+  assert.equal(freebuff.command, "freebuff");
+  assert.equal(freebuff.label, "Freebuff — Personal");
+  assert.deepEqual(freebuff.env, { FREEBUFF_CONFIG_DIR: "%USERPROFILE%\\.config\\manicode" });
 });

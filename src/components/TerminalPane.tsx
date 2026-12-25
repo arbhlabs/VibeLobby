@@ -26,6 +26,9 @@ const TerminalPane = forwardRef<
     root: string;
     command: string;
     agentLabel: string;
+    title?: string;
+    hint?: string;
+    showLaunch?: boolean;
     visible: boolean;
     onOutput: (data: string) => void;
     onReady: (ready: boolean) => void;
@@ -33,7 +36,7 @@ const TerminalPane = forwardRef<
     onExit: () => void;
   }
 >(function TerminalPane(
-  { root, command, agentLabel, visible, onOutput, onReady, onLaunch, onExit },
+  { root, command, agentLabel, title = "Raw Terminal", hint, showLaunch = true, visible, onOutput, onReady, onLaunch, onExit },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -110,20 +113,22 @@ const TerminalPane = forwardRef<
     <section className="term" hidden={!visible}>
       <div className="bar term-bar">
         <Terminal />
-        <span>Raw Terminal</span>
+        <span>{title}</span>
         <small className="term-note">
-          The real {agentLabel} CLI runs here — Agent Chat mirrors this session.
+          {hint ?? `The real ${agentLabel} CLI runs here — Agent Chat mirrors this session.`}
         </small>
         <div className="row ml-auto">
-          <button
-            className="plain"
-            disabled={!shell}
-            title={`Launch ${agentLabel} in the shell`}
-            onClick={onLaunch}
-          >
-            <Play />
-            Launch
-          </button>
+          {showLaunch && (
+            <button
+              className="plain"
+              disabled={!shell}
+              title={`Launch ${agentLabel} in the shell`}
+              onClick={onLaunch}
+            >
+              <Play />
+              Launch
+            </button>
+          )}
           <button
             className="plain"
             disabled={!shell}

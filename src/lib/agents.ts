@@ -6,6 +6,7 @@ import {
   Hexagon,
   Orbit,
   Rocket,
+  Sparkles,
   Terminal,
   type LucideIcon,
 } from "lucide-react";
@@ -18,6 +19,10 @@ export type AgentInfo = {
   /** CLI typed into the local shell; absent for a custom command line. */
   command?: string;
   placeholder: string;
+  /** First-run hint when the CLI is missing from PATH. */
+  setup?: string;
+  /** Full-screen terminal UI: show the live terminal in the chat pane. */
+  tui?: boolean;
   icon: LucideIcon;
 };
 
@@ -29,6 +34,7 @@ const iconByPreset: Record<PresetId, LucideIcon> = {
   opendevin: Rocket,
   copilot: GitBranch,
   antigravity: Orbit,
+  freebuff: Sparkles,
   custom: Terminal,
 };
 
@@ -39,6 +45,8 @@ export const agentList: AgentInfo[] = presets.map((preset) => ({
   subtitle: preset.subtitle,
   command: preset.command || undefined,
   placeholder: preset.placeholder,
+  setup: preset.setup,
+  tui: preset.tui,
   icon: iconByPreset[preset.id],
 }));
 

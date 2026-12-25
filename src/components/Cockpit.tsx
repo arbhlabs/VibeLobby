@@ -15,6 +15,7 @@ import { useRoomSocket } from "../hooks/useRoomSocket";
 import { useAgentScreen } from "../hooks/useAgentScreen";
 import { excludeBus, onFileTouched, startWatching, stopWatching } from "../lib/tauriApi";
 import { agentCommand, agentInfo, icons } from "../lib/agents";
+import { tuiInputReady } from "../lib/agentView";
 import {
   buildLaunchLine,
   cloneProfile,
@@ -96,6 +97,8 @@ export default function Cockpit({
       : (sessionAgent as PresetId));
   const label = account?.label ?? agentInfo(preset).label;
   const command = account ? buildLaunchLine(account, platform) : agentCommand(preset, custom);
+  const tui = !!agentInfo(preset).tui;
+  const focused = useRef(false);
 
   function record(player: string, action: string, text = "", time = Date.now()) {
     total(
@@ -222,6 +225,24 @@ export default function Cockpit({
     return () => clearInterval(timer);
   }, [queued, screen.lastOutput]);
 
+  // Freebuff opens like its own app: start the CLI as soon as the shell is up.
+  useEffect(() => {
+    if (!tui || !shellReady || launched.current || !command) return;
+    const term = shell.current;
+    if (!term) return;
+    launched.current = true;
+    launchAt.current = Date.now();
+    term.write(command + "\r");
+  }, [tui, shellReady, command]);
+
+  // Once the TUI composer is painted and visibly focused, put the cursor in it
+  // so the user can type straight away.
+  useEffect(() => {
+    if (!tui || !shellReady || focused.current || !tuiInputReady(screen.lines)) return;
+    focused.current = true;
+    shell.current?.focus();
+  }, [tui, shellReady, screen.lines]);
+
   useEffect(() => {
     let stopped = false;
     let off: (() => void) | undefined;
@@ -286,6 +307,7 @@ export default function Cockpit({
       notice("The shell is still starting…");
       return;
     }
+    if (!launched.current) launchAt.current = Date.now();
     launched.current = true;
     term.write(command + "\r");
     setPresence("active");
@@ -308,6 +330,7 @@ export default function Cockpit({
 
   function restartSession() {
     launched.current = false;
+    focused.current = false;
     setQueued(null);
     screen.reset();
     setReady(false);
@@ -461,7 +484,9 @@ export default function Cockpit({
             <div
               key={p.id}
               className="badge"
-              title={[p.name, p.agent, file].filter(Boolean).join(" · ")}
+              title={[p.name, agentInfo(p.agent ?? "custom").label, file]
+                .filter(Boolean)
+                .join(" · ")}
             >
               <i className="dot" />
               <strong className="truncate max-w-32">{p.name}</strong>
@@ -578,29 +603,54 @@ export default function Cockpit({
               <Monitor />
               Live Preview
             </button>
-            <button
-              aria-pressed={tab === "terminal"}
-              onClick={() => setTab("terminal")}
-            >
-              <SquareTerminal />
-              Raw Terminal
-            </button>
+            {!tui && (
+              <button
+                aria-pressed={tab === "terminal"}
+                onClick={() => setTab("terminal")}
+              >
+                <SquareTerminal />
+                Raw Terminal
+              </button>
+            )}
           </div>
           <div className="views">
             <div className="view" hidden={tab !== "chat"}>
-              <AgentChat
-                key={profileId || preset}
-                agentKey={preset}
-                agentLabel={label}
-                command={command}
-                root={root}
-                ready={shellReady}
-                lines={screen.lines}
-                busy={screen.busy}
-                onSend={sendPrompt}
-                onOpenTerminal={() => setTab("terminal")}
-                notice={notice}
-              />
+              {tui ? (
+                <>
+                  <TerminalPane
+                    ref={shell}
+                    key={profileId || preset}
+                    root={root}
+                    command={command}
+                    agentLabel={label}
+                    title={label}
+                    hint={`Type your task below and press Enter. Uses your own ${label} login.`}
+                    showLaunch={false}
+                    visible
+                    onOutput={screen.feed}
+                    onReady={setReady}
+                    onLaunch={launch}
+                    onExit={() => {
+                      launched.current = false;
+                      setPresence("done");
+                    }}
+                  />
+                </>
+              ) : (
+                <AgentChat
+                  key={profileId || preset}
+                  agentKey={preset}
+                  agentLabel={label}
+                  command={command}
+                  root={root}
+                  ready={shellReady}
+                  lines={screen.lines}
+                  busy={screen.busy}
+                  onSend={sendPrompt}
+                  onOpenTerminal={() => setTab("terminal")}
+                  notice={notice}
+                />
+              )}
             </div>
             {tab === "room" && (
               <RoomChat
@@ -618,23 +668,25 @@ export default function Cockpit({
                 notice={notice}
               />
             )}
-            <div className="view" hidden={tab !== "terminal"}>
-              <TerminalPane
-                ref={shell}
-                key={profileId || preset}
-                root={root}
-                command={command}
-                agentLabel={label}
-                visible={tab === "terminal"}
-                onOutput={screen.feed}
-                onReady={setReady}
-                onLaunch={launch}
-                onExit={() => {
-                  launched.current = false;
-                  setPresence("done");
-                }}
-              />
-            </div>
+            {!tui && (
+              <div className="view" hidden={tab !== "terminal"}>
+                <TerminalPane
+                  ref={shell}
+                  key={profileId || preset}
+                  root={root}
+                  command={command}
+                  agentLabel={label}
+                  visible={tab === "terminal"}
+                  onOutput={screen.feed}
+                  onReady={setReady}
+                  onLaunch={launch}
+                  onExit={() => {
+                    launched.current = false;
+                    setPresence("done");
+                  }}
+                />
+              </div>
+            )}
           </div>
         </section>
       </div>

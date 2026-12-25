@@ -102,6 +102,14 @@ export function countTools(rows: Row[]) {
   return rows.filter((row) => row.kind === "tool").length;
 }
 
+/**
+ * True when a full-screen TUI (Freebuff) has painted its composer and can take
+ * a prompt. Before this point typed text lands on a half-drawn screen and is lost.
+ */
+export function tuiInputReady(lines: string[]) {
+  return lines.some((line) => /ask freebuff|new chat|for history|\? for help/i.test(line));
+}
+
 export function busyMarker(lines: string[]) {
   return lines.slice(-12).some((line) => /esc\s+(to\s+)?(interrupt|cancel)/i.test(line));
 }

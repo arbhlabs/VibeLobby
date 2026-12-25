@@ -1796,6 +1796,9 @@ dialog::backdrop {
   line-height: 1.45;
   color: var(--dim);
 }
+.agent-setup {
+  margin-top: 8px;
+}
 .modal-foot {
   display: flex;
   align-items: center;

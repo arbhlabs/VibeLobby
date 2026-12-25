@@ -5,7 +5,7 @@ export const MAX_FRAME_BYTES = 512 * 1024;
 export const roomCode = z.string().regex(/^[A-Za-z0-9_-]{1,48}$/).transform(s => s.toUpperCase());
 const id = z.string().regex(/^[\w-]{1,64}$/);
 const status = z.enum(["active", "idle", "away", "done"]);
-export const agents = ["claude", "codex", "opencode", "ollama", "custom"] as const;
+export const agents = ["claude", "codex", "opencode", "ollama", "opendevin", "copilot", "antigravity", "freebuff", "custom"] as const;
 export type Agent = typeof agents[number];
 const player = z.object({ id, name: z.string().trim().min(1).max(64), agent: z.enum(agents).optional(), status });
 const time = z.number().int().nonnegative();

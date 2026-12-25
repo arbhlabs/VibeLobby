@@ -120,6 +120,12 @@ function CliStatus({ tool }: { tool: string }) {
   );
 }
 
+function AgentSetupHint({ tool, text }: { tool: string; text: string }) {
+  const status = useCli(tool);
+  if (status !== "missing") return null;
+  return <p className="hint agent-setup">{text}</p>;
+}
+
 function RelayStatus({ endpoint }: { endpoint: string }) {
   const health = useRelayHealth(endpoint);
   let hint = "";
@@ -176,6 +182,7 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
   const account = profiles.find((item) => item.id === profileId) ?? null;
   const accounts = profiles.filter((item) => item.agentId === preset);
   const tool = account ? account.command : agentCommand(preset, custom);
+  const picked = pickableAgents.find((item) => item.key === preset);
 
   function selectPreset(next: PresetId) {
     const first = profiles.find((item) => item.agentId === next);
@@ -355,6 +362,9 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
                 );
               })}
             </div>
+            {picked?.setup && picked.command && (
+              <AgentSetupHint tool={picked.command} text={picked.setup} />
+            )}
             <AccountBar
               profiles={accounts}
               activeId={account?.id ?? ""}
