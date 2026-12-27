@@ -31,12 +31,13 @@ const TerminalPane = forwardRef<
     showLaunch?: boolean;
     visible: boolean;
     onOutput: (data: string) => void;
+    onSize?: (cols: number, rows: number) => void;
     onReady: (ready: boolean) => void;
     onLaunch: () => void;
     onExit: () => void;
   }
 >(function TerminalPane(
-  { root, command, agentLabel, title = "Raw Terminal", hint, showLaunch = true, visible, onOutput, onReady, onLaunch, onExit },
+  { root, command, agentLabel, title = "Raw Terminal", hint, showLaunch = true, visible, onOutput, onSize, onReady, onLaunch, onExit },
   ref,
 ) {
   const host = useRef<HTMLDivElement>(null);
@@ -45,6 +46,8 @@ const TerminalPane = forwardRef<
   const [attempt, retry] = useState(0);
   const output = useRef(onOutput);
   output.current = onOutput;
+  const size = useRef(onSize);
+  size.current = onSize;
   const ready = useRef(onReady);
   ready.current = onReady;
   const exited = useRef(onExit);
@@ -61,8 +64,13 @@ const TerminalPane = forwardRef<
       for (const file of shells) {
         if (stopped) return;
         try {
-          const session = await openTerminal(host.current!, file, root, [], (data) =>
-            output.current(data),
+          const session = await openTerminal(
+            host.current!,
+            file,
+            root,
+            [],
+            (data) => output.current(data),
+            (cols, rows) => size.current?.(cols, rows),
           );
           if (stopped) {
             void session.dispose().catch(console.error);

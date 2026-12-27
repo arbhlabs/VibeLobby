@@ -65,6 +65,7 @@ VibeLobby is the shared live state your agents actually read and act on. Each pe
 | Co-op Brain | Ideas, decisions and handoffs in `.agent-bus.md` inside your repo. Every agent reads it. Live-synced in a room, in git otherwise. |
 | Local voice dictation | Press the mic and talk. A local Whisper model turns speech into text on your computer. Free, offline after one download. |
 | No-Nuke Soft File Locks | A 30-second advisory warning when a teammate edits the same path. You can still edit it. |
+| Team agents | Ask a teammate's agent from Agent Chat. They approve it, their agent runs it on their computer, and the answer comes back to the whole room. Works with Claude Code and Freebuff. |
 | Room Chat | Message people, separate from your agent. Unread counter in the tab. |
 | Build Battle Timer | Shared 15-, 30- or 60-minute countdown. |
 | Chaos Mode | A surprise shared rule for the round: Blind Preview, Swap Alert or No Undo. |
@@ -149,7 +150,7 @@ Local shell, Git, files               Local shell, Git, files
                                + SQLite Durable Object
 ```
 
-Each client runs its own CLI locally. The relay shares presence, room chat, challenges, the Co-op Brain, the timer and Chaos Mode. Use Git to exchange source changes. The Node relay forgets rooms on exit. Cloudflare persists the brain, timer and Chaos state.
+Each client runs its own CLI locally. The relay shares presence, room chat, requests to teammates' agents and their answers, challenges, the Co-op Brain, the timer and Chaos Mode. Use Git to exchange source changes. The Node relay forgets rooms on exit. Cloudflare persists the brain, timer and Chaos state.
 
 ## Local quickstart
 

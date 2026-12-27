@@ -5,13 +5,15 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import "@xterm/xterm/css/xterm.css";
 
-// Only a local user action should create a shell. Never pass relay input here.
+// Only a local user action should create a shell. Relay input reaches it only as
+// a request the user approved, typed by agentRunner.ts into a waiting agent.
 export async function openTerminal(
   host: HTMLElement,
   file: string,
   cwd: string,
   args: string[] = [],
   onOutput?: (data: string) => void,
+  onSize?: (cols: number, rows: number) => void,
 ) {
   const terminal = new Terminal({
     fontFamily: "Consolas, Menlo, monospace",
@@ -44,6 +46,7 @@ export async function openTerminal(
     throw error;
   });
   const pty = attach(pid);
+  onSize?.(terminal.cols, terminal.rows);
   const observer = new ResizeObserver(() => {
     if (host.clientWidth > 0 && host.clientHeight > 0) fit.fit();
   });
@@ -52,8 +55,16 @@ export async function openTerminal(
     terminal.write(data);
     onOutput?.(decoder.decode(data, { stream: true }));
   });
-  const input = terminal.onData((data) => pty.write(data));
-  const size = terminal.onResize(({ cols, rows }) => pty.resize(cols, rows));
+  // Freebuff ignores typed text and Enter after it hears that its terminal lost
+  // focus. VibeLobby types for the user while they click elsewhere in the app, so
+  // that report is not passed on.
+  const input = terminal.onData((data) => {
+    if (data !== "\x1b[O") pty.write(data);
+  });
+  const size = terminal.onResize(({ cols, rows }) => {
+    pty.resize(cols, rows);
+    onSize?.(cols, rows);
+  });
   let exited = false;
   const exit = pty.onExit(() => {
     exited = true;

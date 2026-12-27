@@ -80,7 +80,7 @@ export function RoomChat({
           <div className="feed-empty">
             <p>
               {online
-                ? "No room activity yet. Say hi to your teammate below — your AI agent lives in the Agent Chat tab."
+                ? "No room activity yet. Say hi to your teammate below — to ask someone's AI agent, use Team agents in the Agent Chat tab."
                 : "Waiting for the relay…"}
             </p>
           </div>

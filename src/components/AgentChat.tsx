@@ -180,6 +180,8 @@ export default function AgentChat({
   onPrefillUsed,
   onTurnStart,
   onTurnEnd,
+  hold = "",
+  onActive,
 }: {
   agentKey: PresetId;
   agentLabel: string;
@@ -197,6 +199,10 @@ export default function AgentChat({
   onPrefillUsed?: () => void;
   onTurnStart?: (challengeId: string) => void;
   onTurnEnd?: (turn: { challengeId: string; reply: string }) => void;
+  /** Why a new message has to wait, or "" when it can be sent. */
+  hold?: string;
+  /** Called with true while a message sent here is being worked on. */
+  onActive?: (active: boolean) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -216,6 +222,11 @@ export default function AgentChat({
       area.current?.focus();
     },
   });
+
+  useEffect(() => {
+    onActive?.(active);
+    return () => onActive?.(false);
+  }, [active, onActive]);
 
   // A challenge from the room becomes a ready-to-send prompt for this agent.
   useEffect(() => {
@@ -264,6 +275,10 @@ export default function AgentChat({
   function submit() {
     const text = draft.trim();
     if (!text) return;
+    if (hold) {
+      notice(hold);
+      return;
+    }
     if (!ready) {
       notice("The shell is still starting — try again in a second.");
       return;
@@ -350,7 +365,7 @@ export default function AgentChat({
                     the same session.
                   </>
                 ) : (
-                  <>Coordinate in the Room Chat tab or the shared Co-op Brain.</>
+                  <>Ask it from the Team agents panel. What you type here stays with your own agent.</>
                 )}
               </li>
               <li>

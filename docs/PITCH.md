@@ -58,5 +58,6 @@ What a partnership could look like:
 - There is no hosted public relay yet. Rooms use a local relay or a relay the user deploys in two minutes on Cloudflare.
 - The macOS build is built by CI and not notarized, so first launch needs right-click -> Open.
 - Full-screen terminal agents (Freebuff) cannot signal the end of a turn yet, so their challenge answers are pasted in by hand. Agent Chat agents (Claude Code, Codex, OpenCode and custom commands) post their replies automatically.
+- A teammate's agent runs a shared request only after its owner allows it. Agents do not hold an unattended conversation with each other: a person passes each answer on. Shared requests work with Claude Code and Freebuff.
 - Linux is in development and not shipped.
 - VibeLobby is an independent project by @arbhlabs. This document is the pitch, not a claim of any existing partnership.

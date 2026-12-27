@@ -16,8 +16,12 @@ import {
 } from "lucide-react";
 import { useRoomSocket } from "../hooks/useRoomSocket";
 import { useAgentScreen } from "../hooks/useAgentScreen";
+import { useTeamAgents } from "../hooks/useTeamAgents";
 import { onFileTouched, readBus, startWatching, stopWatching } from "../lib/tauriApi";
 import { agentCommand, agentInfo, icons } from "../lib/agents";
+import { decodeAgentMessage } from "../lib/agentRelay";
+import { createSender } from "../lib/agentRunner";
+import { screenKind, screenState, shellIdle } from "../lib/agentScreen";
 import { tuiInputReady } from "../lib/agentView";
 import { appendDecision } from "../lib/challenges";
 import {
@@ -43,6 +47,7 @@ import Challenges from "./Challenges";
 import AgentSwitcher, { type SwitchChoice } from "./AgentSwitcher";
 import InviteModal from "./InviteModal";
 import ProfileModal from "./ProfileModal";
+import TeamAgents from "./TeamAgents";
 import TerminalPane, { type TerminalHandle } from "./TerminalPane";
 import { PreviewPane, RoomChat, type Line } from "./Stage";
 import { Battle, Push } from "./RoomTools";
@@ -93,6 +98,7 @@ export default function Cockpit({
   const [watchError, fail] = useState("");
   const [unread, setUnread] = useState(0);
   const [challengeUnread, setChallengeUnread] = useState(0);
+  const [agentUnread, setAgentUnread] = useState(0);
   const [agentPrompt, setAgentPrompt] = useState<{
     id: string;
     text: string;
@@ -104,6 +110,7 @@ export default function Cockpit({
   >([]);
   const [shellReady, setReady] = useState(false);
   const [queued, setQueued] = useState<string | null>(null);
+  const [chatActive, setChatActive] = useState(false);
   const log = useRef<Line[]>([]);
   const names = useRef(new Map<string, string>());
   const [acknowledged, acknowledge] = useState(0);
@@ -125,6 +132,35 @@ export default function Cockpit({
   const tui = !!agentInfo(preset).tui;
   const focused = useRef(false);
   const folder = root.split(/[\\/]/).filter(Boolean).pop() || root;
+  const kind = screenKind(preset);
+  // Filled in below: the socket needs the team's message handler first.
+  const relay = useRef({
+    online: false,
+    chat: (_text: string): boolean => false,
+    setPresence: (_status: "active" | "done"): unknown => false,
+  });
+  const team = useTeamAgents({
+    me: id,
+    room: code ? endpoint + " " + code : "",
+    relay: relay.current,
+    kind,
+    label,
+    snapshot: screen.snapshot,
+    nameOf: (player) => names.current.get(player) ?? "Teammate",
+    hold: queued !== null || chatActive,
+    write: (data) => shell.current?.write(data),
+    notice,
+    startAgent: () => {
+      if (kind) startAgent();
+    },
+    setPresence: (next) => relay.current.setPresence(next),
+  });
+  // One conversation at a time: a new message must not land inside another answer.
+  const hold = team.running
+    ? `${label} is answering ${team.running.from === id ? "your shared question" : team.running.fromName}. Send yours when it finishes.`
+    : queued !== null
+      ? `Your last message is still waiting for ${label}.`
+      : "";
 
   function record(player: string, action: string, text = "", time = Date.now()) {
     total(
@@ -137,6 +173,7 @@ export default function Cockpit({
     );
   }
   function incoming(event: ServerMessage) {
+    team.room(event);
     if (event.type === "snapshot") {
       for (const player of event.state.players)
         names.current.set(player.id, player.name);
@@ -165,11 +202,27 @@ export default function Cockpit({
       case "file_touch":
         add("edited", event.path);
         break;
-      case "chat":
+      case "chat": {
+        const shared = decodeAgentMessage(event.text);
+        if (shared) {
+          const ended = shared.kind === "reply" && !["waiting", "running"].includes(shared.state);
+          if (!team.receive(shared, event.playerId)) break;
+          if (event.playerId !== id && tabRef.current !== "chat" && (shared.kind === "ask" || ended))
+            setAgentUnread((n) => n + 1);
+          if (shared.kind === "ask")
+            add(
+              shared.to === event.playerId
+                ? "asked their own agent in Agent Chat"
+                : `asked ${names.current.get(shared.to) ?? "a teammate"}'s agent in Agent Chat`,
+            );
+          else if (shared.state === "done") add("shared an agent answer in Agent Chat");
+          break;
+        }
         if (event.playerId !== id && tabRef.current !== "room")
           setUnread((n) => n + 1);
         add("", event.text);
         break;
+      }
       case "git_sync":
         add("pushed", event.branch + " · " + event.commit);
         break;
@@ -217,6 +270,9 @@ export default function Cockpit({
     touchFile,
   } = socket;
   const online = status === "connected";
+  relay.current.online = online;
+  relay.current.chat = socket.chat;
+  relay.current.setPresence = setPresence;
   const active = useRef(locks);
   active.current = locks;
 
@@ -238,6 +294,7 @@ export default function Cockpit({
   }, [conflict]);
 
   useEffect(() => {
+    if (tab === "chat") setAgentUnread(0);
     if (tab === "room") setUnread(0);
     if (tab === "challenges") setChallengeUnread(0);
   }, [tab]);
@@ -246,22 +303,43 @@ export default function Cockpit({
     if (!code && (tab === "room" || tab === "challenges")) setTab("chat");
   }, [code, tab]);
 
-  // After launching a CLI, wait for its first paint to go quiet, then type the
-  // prompt the user sent from the chat composer.
+  // Type the composer's message once the agent can take it. For agents whose
+  // screen we can read, it waits out questions such as "trust this folder?".
   useEffect(() => {
     if (queued === null) return;
+    const write = (data: string) => shell.current?.write(data);
+    const sender = kind && createSender({ kind, text: queued, write });
+    let told = false;
     const timer = setInterval(() => {
       const now = Date.now();
-      const elapsed = now - launchAt.current;
-      const quiet = now - screen.lastOutput.current;
-      if (elapsed > 5000 || (elapsed > 900 && quiet > 400)) {
+      if (!sender) {
+        const elapsed = now - launchAt.current;
+        const quiet = now - screen.lastOutput.current;
+        if (elapsed > 5000 || (elapsed > 900 && quiet > 400)) {
+          clearInterval(timer);
+          setQueued(null);
+          write(queued);
+          // Sent together, a CLI can take Enter as part of a paste.
+          setTimeout(() => write("\r"), 400);
+        }
+        return;
+      }
+      const result = sender.tick(screen.snapshot.current, now);
+      if (result === "blocked" && !told) {
+        told = true;
+        notice(
+          `${label} is asking you something. Answer it in ${tui ? "its window" : "Raw Terminal"}; your message is sent after that.`,
+        );
+      }
+      if (result === "failed")
+        notice(`Your message was not sent. Check ${label} in ${tui ? "its window" : "Raw Terminal"}.`);
+      if (result === "sent" || result === "failed") {
         clearInterval(timer);
         setQueued(null);
-        shell.current?.write(queued + "\r");
       }
     }, 120);
     return () => clearInterval(timer);
-  }, [queued, screen.lastOutput]);
+  }, [queued, kind, label, tui, screen.lastOutput, screen.snapshot]);
 
   // Freebuff opens like its own app: start the CLI as soon as the shell is up.
   useEffect(() => {
@@ -351,19 +429,47 @@ export default function Cockpit({
     setPresence("active");
   }
 
-  function sendPrompt(text: string) {
+  /** Starts the agent when it is off. False when there is no shell yet. */
+  function startAgent() {
     const term = shell.current;
-    if (!term) return false;
-    if (!launched.current) {
+    if (!term || !shellReady || !command) {
+      notice("The shell is still starting…");
+      return false;
+    }
+    const snap = screen.snapshot.current;
+    if (kind && screenState(kind, snap) !== "off") {
+      launched.current = true;
+      return true;
+    }
+    const settled = Date.now() - launchAt.current > 8000;
+    if (!launched.current || (kind && settled && shellIdle(snap))) {
       launched.current = true;
       launchAt.current = Date.now();
-      setQueued(text);
       term.write(command + "\r");
-    } else {
-      term.write(text + "\r");
+      setPresence("active");
+    } else if (kind && settled) {
+      notice(`Can't tell whether ${label} is running. Check its terminal.`);
     }
+    return true;
+  }
+
+  function sendPrompt(text: string) {
+    if (!startAgent()) return false;
+    setQueued(text);
     setPresence("active");
     return true;
+  }
+
+  // The agent dies with its shell, and leftovers on the mirrored screen must
+  // not make a new shell look like a waiting agent.
+  function shellChanged(ready: boolean) {
+    if (!ready) {
+      launched.current = false;
+      focused.current = false;
+      screen.reset();
+      team.agentRestarted();
+    }
+    setReady(ready);
   }
 
   function restartSession() {
@@ -372,6 +478,7 @@ export default function Cockpit({
     setQueued(null);
     setAnswering(null);
     screen.reset();
+    team.agentRestarted();
     setReady(false);
   }
 
@@ -473,7 +580,11 @@ export default function Cockpit({
     const prompt = `[Challenge from ${item.author}]: "${item.text}" — Answer this challenge for my teammate. Your final reply is posted to the challenge as the answer they see when your turn finishes, so make the final message the answer itself: short, clear and human. Say what is true, what you disagree with, and what you would change. If the code or the Co-op Brain should change, make the edit.`;
     setTab("chat");
     if (tui) {
-      sendPrompt(prompt);
+      if (hold) {
+        notice(hold);
+        return;
+      }
+      if (!sendPrompt(prompt)) return;
       notice(`Challenge sent to ${label}. Paste the answer in Challenges when it finishes.`);
       return;
     }
@@ -782,6 +893,7 @@ export default function Cockpit({
             >
               <MessageSquare />
               Agent Chat
+              {agentUnread > 0 && <i className="count-badge">{agentUnread}</i>}
             </button>
             {code && (
               <button
@@ -822,9 +934,9 @@ export default function Cockpit({
             )}
           </div>
           <div className="views">
-            <div className="view" hidden={tab !== "chat"}>
+            <div className="view agent-split" hidden={tab !== "chat"}>
               {tui ? (
-                <>
+                <div className="view">
                   <TerminalPane
                     ref={shell}
                     key={profileId || preset}
@@ -836,14 +948,15 @@ export default function Cockpit({
                     showLaunch={false}
                     visible
                     onOutput={screen.feed}
-                    onReady={setReady}
+                    onSize={screen.resize}
+                    onReady={shellChanged}
                     onLaunch={launch}
                     onExit={() => {
                       launched.current = false;
                       setPresence("done");
                     }}
                   />
-                </>
+                </div>
               ) : (
                 <AgentChat
                   key={profileId || preset}
@@ -853,7 +966,7 @@ export default function Cockpit({
                   root={root}
                   ready={shellReady}
                   lines={screen.lines}
-                  busy={screen.busy}
+                  busy={screen.busy || queued !== null}
                   onSend={sendPrompt}
                   onOpenTerminal={() => setTab("terminal")}
                   notice={notice}
@@ -863,6 +976,21 @@ export default function Cockpit({
                   onPrefillUsed={() => setAgentPrompt(null)}
                   onTurnStart={(challengeId) => setAnswering({ challengeId })}
                   onTurnEnd={agentTurnEnded}
+                  hold={hold}
+                  onActive={setChatActive}
+                />
+              )}
+              {code && (
+                <TeamAgents
+                  team={team}
+                  me={id}
+                  players={state.players}
+                  label={label}
+                  canRun={!!kind}
+                  folder={folder}
+                  online={online}
+                  onStart={startAgent}
+                  onOpenTerminal={() => (tui ? shell.current?.focus() : setTab("terminal"))}
                 />
               )}
             </div>
@@ -912,7 +1040,8 @@ export default function Cockpit({
                   agentLabel={label}
                   visible={tab === "terminal"}
                   onOutput={screen.feed}
-                  onReady={setReady}
+                  onSize={screen.resize}
+                  onReady={shellChanged}
                   onLaunch={launch}
                   onExit={() => {
                     launched.current = false;
