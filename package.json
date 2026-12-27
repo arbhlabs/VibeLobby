@@ -17,7 +17,8 @@
     "tauri": "tauri",
     "relay": "node relay/local-server.mjs",
     "check:relay": "tsc --noEmit -p relay",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "prepare": "node scripts/install-hooks.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",

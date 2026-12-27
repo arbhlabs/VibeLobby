@@ -39,3 +39,15 @@ A pull request without the sign-off cannot be merged. This is what lets ARBH Lab
 - What you changed and why, in two or three lines.
 - The exact command you ran to check it, and the result.
 - Anything you could not check.
+
+## Sign-off is automatic
+
+The repo installs a `commit-msg` hook (`.githooks/commit-msg`) when you run `npm install`, or `node scripts/install-hooks.mjs`.
+It adds the `Signed-off-by` line to every commit that does not have one, so people and agents cannot forget it.
+
+If a commit was made without the hook:
+
+```
+git commit --amend -s --no-edit
+git push --force-with-lease
+```

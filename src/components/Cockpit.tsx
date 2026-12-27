@@ -154,6 +154,11 @@ export default function Cockpit({
       }),
     );
   }
+  // Agents reconnect often. Keep that out of the room log, and keep only
+  // the presence pill for them.
+  const isAgentName = (who?: string) =>
+    !!who && /(claude|codex|gemini|copilot|agent|freebuff|opencode)/i.test(who);
+
   function incoming(event: ServerMessage) {
     if (event.type === "snapshot") {
       for (const player of event.state.players)
@@ -175,10 +180,10 @@ export default function Cockpit({
         if (event.playerId === id) acknowledge((n) => n + 1);
         break;
       case "join":
-        add("joined");
+        if (!isAgentName(event.player.name)) add("joined");
         break;
       case "leave":
-        add("left");
+        if (!isAgentName(names.current.get(event.playerId))) add("left");
         break;
       case "file_touch":
         add("edited", event.path);

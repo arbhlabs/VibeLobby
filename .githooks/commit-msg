@@ -1,0 +1,11 @@
+#!/bin/sh
+# CLA: add the sign-off line when it is missing.
+# This runs for people and for agents, so nobody has to remember flag -s.
+msg="$1"
+grep -qi '^Signed-off-by:' "$msg" && exit 0
+name=$(git config user.name 2>/dev/null)
+email=$(git config user.email 2>/dev/null)
+[ -z "$name" ] && name="Contributor"
+[ -z "$email" ] && email="contributor@localhost"
+printf '\nSigned-off-by: %s <%s>\n' "$name" "$email" >> "$msg"
+exit 0
