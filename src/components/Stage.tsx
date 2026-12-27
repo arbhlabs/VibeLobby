@@ -3,6 +3,7 @@ import { Download, Monitor, RefreshCw, Send, Users } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { loopback } from "./LobbyScreen";
+import type { AgentNote } from "../types/protocol";
 
 export type Line = {
   time: string;
@@ -18,6 +19,7 @@ export function RoomChat({
   chat,
   online,
   notice,
+  notes = [],
 }: {
   log: Line[];
   count: number;
@@ -25,6 +27,7 @@ export function RoomChat({
   chat: (text: string) => boolean;
   online: boolean;
   notice: (message: string) => void;
+  notes?: AgentNote[];
 }) {
   const [text, compose] = useState("");
   const feed = useRef<HTMLDivElement>(null);
@@ -32,7 +35,17 @@ export function RoomChat({
   useEffect(() => {
     const el = feed.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [count]);
+  }, [count, notes.length]);
+  // People and agents in one stream, oldest first.
+  const merged = [
+    ...log.slice(-500).map((line, i) => ({
+      t: new Date(line.time).getTime() || 0,
+      key: "e" + i,
+      line,
+      note: null as AgentNote | null,
+    })),
+    ...notes.slice(-100).map((note) => ({ t: note.createdAt, key: "n" + note.id, line: null, note })),
+  ].sort((a, b) => a.t - b.t);
   async function download() {
     try {
       const file = await save({
@@ -76,7 +89,7 @@ export function RoomChat({
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {!count && (
+        {!count && !notes.length && (
           <div className="feed-empty">
             <p>
               {online
@@ -85,19 +98,34 @@ export function RoomChat({
             </p>
           </div>
         )}
-        {log.slice(-500).map((line, i) => (
-          <div
-            className={"event" + (line.action === "" ? " chat-line" : "")}
-            key={Math.max(0, count - 500) + i}
-          >
-            <time className="mono">{new Date(line.time).toLocaleTimeString("en-GB")}</time>
-            <div>
-              <strong>{line.player}</strong>
-              {line.action ? " " + line.action + " " : ": "}
-              <span className={line.action === "edited" ? "mono" : ""}>{line.text}</span>
+        {merged.map((row) =>
+          row.note ? (
+            <div className={"event agent-note " + row.note.kind} key={row.key}>
+              <time className="mono">{new Date(row.t).toLocaleTimeString("en-GB")}</time>
+              <div>
+                <strong>{row.note.owner}'s agent</strong>
+                {row.note.kind === "thought"
+                  ? " thinking: "
+                  : row.note.kind === "prompt"
+                    ? " got a task: "
+                    : " replied: "}
+                <span className={row.note.kind === "thought" ? "mono" : ""}>{row.note.text}</span>
+              </div>
             </div>
-          </div>
-        ))}
+          ) : (
+            <div
+              className={"event" + (row.line!.action === "" ? " chat-line" : "")}
+              key={row.key}
+            >
+              <time className="mono">{new Date(row.t).toLocaleTimeString("en-GB")}</time>
+              <div>
+                <strong>{row.line!.player}</strong>
+                {row.line!.action ? " " + row.line!.action + " " : ": "}
+                <span className={row.line!.action === "edited" ? "mono" : ""}>{row.line!.text}</span>
+              </div>
+            </div>
+          ),
+        )}
       </div>
       <form
         className="row p-3"

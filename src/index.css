@@ -2715,3 +2715,13 @@ html[data-platform="mac"] .challenge-answering {
   opacity: 0.45;
   cursor: default;
 }
+
+/* Live team stream: agent notes inline with people, plus usage bars. */
+.event.agent-note { border-left: 2px solid var(--accent, #f97316); padding-left: 8px; }
+.event.agent-note div strong { color: var(--accent, #f97316); }
+.event.agent-note.thought span { opacity: 0.7; }
+.usage-bars { display: flex; flex-wrap: wrap; gap: 14px; padding: 6px 12px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.usage-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.usage-bar i { display: block; width: 120px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.usage-bar i b { display: block; height: 100%; background: var(--accent, #f97316); }
+.usage-bar em { opacity: 0.65; font-style: normal; }

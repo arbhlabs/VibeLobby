@@ -26,7 +26,7 @@ export const agentNote = z.object({
   id: noteId,
   from: id,
   owner: z.string().trim().min(1).max(64),
-  kind: z.enum(["prompt", "reply"]),
+  kind: z.enum(["prompt", "reply", "thought"]),
   text: z.string().trim().min(1).max(2000),
   createdAt: time,
 });

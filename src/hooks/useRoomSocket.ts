@@ -170,7 +170,7 @@ export function useRoomSocket(
     resolveChallenge: (id: string, resolved: boolean) => send({ type: "challenge_resolve", id, resolved }),
     sendTeamPrompt: (text: string) =>
       send({ type: "team_prompt", id: newNoteId(), text: text.trim().slice(0, 2000) }),
-    sendAgentNote: (kind: "prompt" | "reply", text: string, noteId?: string) =>
+    sendAgentNote: (kind: "prompt" | "reply" | "thought", text: string, noteId?: string) =>
       send({
         type: "agent_note",
         note: {

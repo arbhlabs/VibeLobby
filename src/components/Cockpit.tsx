@@ -105,6 +105,13 @@ export default function Cockpit({
   >([]);
   const [shellReady, setReady] = useState(false);
   const [teamDraft, setTeamDraft] = useState("");
+  const [autoChallenges, setAutoChallenges] = useState(() => {
+    try {
+      return localStorage.getItem("vibelobby.autoChallenges") !== "0";
+    } catch {
+      return true;
+    }
+  });
   const [teamAutopilot, setTeamAutopilot] = useState(() => {
     try {
       return localStorage.getItem("vibelobby.teamAutopilot") === "1";
@@ -256,6 +263,84 @@ export default function Cockpit({
       /* Preferences are optional. */
     }
   }, [teamAutopilot]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("vibelobby.autoChallenges", autoChallenges ? "1" : "0");
+    } catch {
+      /* Preferences are optional. */
+    }
+  }, [autoChallenges]);
+
+  // Challenges pick themselves up. The agent answers the other person's open
+  // challenge when it is idle, with no click.
+  useEffect(() => {
+    if (!tui || !code || !online || !autoChallenges || screen.busy || answering) return;
+    const next = state.challenges.find(
+      (c) => c.author !== name && !c.resolved && !(c.answer ?? "").trim(),
+    );
+    if (!next) return;
+    const prompt = `[Challenge from ${next.author}]: "${next.text}" — Answer this challenge for my teammate. Your final reply is posted to the challenge as the answer they see when your turn finishes, so make the final message the answer itself: short, clear and human. Say what is true, what you disagree with, and what you would change. If the code or the Co-op Brain should change, make the edit.`;
+    if (!sendPrompt(prompt)) return;
+    setAnswering({ challengeId: next.id });
+    notice(`Picked up ${next.author}'s challenge. ${label} is answering.`);
+  }, [tui, code, online, autoChallenges, screen.busy, answering, state.challenges, name, label]);
+
+  // A TUI agent has no chat box, so post its answer when the turn goes idle.
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    const before = wasBusy.current;
+    wasBusy.current = screen.busy;
+    if (!tui || !before || screen.busy || !answering?.challengeId) return;
+    const reply = screen.lines
+      .filter((line) => line.trim())
+      .slice(-12)
+      .join("\n")
+      .slice(-2000);
+    if (reply) agentTurnEnded({ challengeId: answering.challengeId, reply });
+  }, [tui, screen.busy, screen.lines, answering]);
+
+  // Live thoughts: while the agent works, send its newest line to the room so
+  // both people can see the work moving.
+  const lastThought = useRef("");
+  useEffect(() => {
+    if (!tui || !code || !online || !screen.busy) return;
+    const timer = setInterval(() => {
+      const last = [...screen.lines].reverse().find((line) => line.trim().length > 2);
+      const text = (last ?? "").trim().slice(-280);
+      if (!text || text === lastThought.current) return;
+      lastThought.current = text;
+      socket.sendAgentNote("thought", text);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [tui, code, online, screen.busy, screen.lines, socket]);
+
+  // Usage bars for the running account, from what the CLI prints on screen.
+  const usage = (() => {
+    const text = screen.lines.slice(-60).join("\n");
+    const rows: { label: string; value: number; text: string }[] = [];
+    const hours = text.match(/(\d+:\d\d)\/(\d+:\d\d)\s*hours remaining/i);
+    if (hours) {
+      const [h, m] = hours[1].split(":").map(Number);
+      const [H, M] = hours[2].split(":").map(Number);
+      const total = Math.max(1, H * 60 + M);
+      rows.push({
+        label,
+        value: (h * 60 + m) / total,
+        text: `${hours[1]} of ${hours[2]} hours left`,
+      });
+    }
+    const left = [...text.matchAll(/(\d+)%\s*left/gi)].pop();
+    if (left) {
+      const reset = text.match(/Resets in ([^\n]+)/i);
+      rows.push({
+        label,
+        value: Number(left[1]) / 100,
+        text: `${left[1]}% left${reset ? ` · resets in ${reset[1].split("\n")[0].trim()}` : ""}`,
+      });
+    }
+    return rows;
+  })();
 
   // A teammate's team prompt reaches this agent only when the user opted in.
   useEffect(() => {
@@ -918,6 +1003,23 @@ export default function Cockpit({
           </div>
           <div className="views">
             <div className="view" hidden={tab !== "chat"}>
+              {usage.length > 0 && (
+                <div className="usage-bars">
+                  {usage.map((row) => (
+                    <div className="usage-bar" key={row.text} title={row.text}>
+                      <span>{row.label}</span>
+                      <i>
+                        <b
+                          style={{
+                            width: Math.max(2, Math.min(100, Math.round(row.value * 100))) + "%",
+                          }}
+                        />
+                      </i>
+                      <em>{row.text}</em>
+                    </div>
+                  ))}
+                </div>
+              )}
               {code && (
                 <div className="teambar">
                   <div className="teambar-top">
@@ -934,6 +1036,14 @@ export default function Cockpit({
                         onChange={(e) => setTeamAutopilot(e.target.checked)}
                       />
                       Team autopilot
+                    </label>
+                    <label className="teambar-toggle">
+                      <input
+                        type="checkbox"
+                        checked={autoChallenges}
+                        onChange={(e) => setAutoChallenges(e.target.checked)}
+                      />
+                      Auto-work challenges
                     </label>
                   </div>
                   <div className="teambar-feed">
@@ -1019,6 +1129,7 @@ export default function Cockpit({
                 chat={socket.chat}
                 online={online}
                 notice={notice}
+                notes={state.agentFeed}
               />
             )}
             {code && tab === "challenges" && (
