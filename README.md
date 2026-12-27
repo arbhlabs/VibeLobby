@@ -207,3 +207,11 @@ npm run build
 ## Contributing & MIT License
 
 PRs are welcome. For bugs, include your OS, the relay you used, and steps to reproduce. Read the [architecture notes](docs/ARCHITECTURE.md) before opening a PR. VibeLobby is released under the [MIT License](LICENSE).
+
+## License
+
+VibeLobby is open source under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See `LICENSE`.
+
+For a commercial license that does not use the AGPL, see `LICENSE-COMMERCIAL.md`.
+The name and logo are trademarks: see `TRADEMARK.md`.
+Contributions need the agreement in `CLA.md` and a `Signed-off-by` line on every commit.
