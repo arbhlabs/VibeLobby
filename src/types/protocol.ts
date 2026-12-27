@@ -21,6 +21,15 @@ const challenge = z.object({
   answer: z.string().max(4000).optional(),
   resolved: z.boolean().optional(),
 });
+const noteId = z.string().regex(/^[\w-]{1,64}$/);
+export const agentNote = z.object({
+  id: noteId,
+  from: id,
+  owner: z.string().trim().min(1).max(64),
+  kind: z.enum(["prompt", "reply"]),
+  text: z.string().trim().min(1).max(2000),
+  createdAt: time,
+});
 const path = z.string().min(1).max(1024)
   .refine(p => !/[\\:\0]/.test(p) && p.split("/").every(x => x && x !== "." && x !== ".."));
 
@@ -37,6 +46,8 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge_add"), challenge }),
   z.object({ type: z.literal("challenge_answer"), id: challengeId, answer: z.string().max(4000) }),
   z.object({ type: z.literal("challenge_resolve"), id: challengeId, resolved: z.boolean() }),
+  z.object({ type: z.literal("team_prompt"), id: noteId, text: z.string().trim().min(1).max(2000) }),
+  z.object({ type: z.literal("agent_note"), note: agentNote }),
 ]);
 
 const room = z.object({
@@ -45,6 +56,7 @@ const room = z.object({
   timer,
   chaos,
   challenges: z.array(challenge).max(200),
+  agentFeed: z.array(agentNote).max(100),
 });
 const event = clientMessage.and(z.object({ playerId: id, timestamp: time }));
 export const serverMessage = z.union([
@@ -54,6 +66,7 @@ export const serverMessage = z.union([
 
 export type Player = z.infer<typeof player>;
 export type Challenge = z.infer<typeof challenge>;
+export type AgentNote = z.infer<typeof agentNote>;
 export type TimerState = z.infer<typeof timer>;
 export type RoomState = z.infer<typeof room>;
 export type SharedState = Omit<RoomState, "players">;
@@ -63,7 +76,7 @@ export type ServerMessage = z.infer<typeof serverMessage>;
 export type FileLock = { playerId: string; path: string; expiresAt: number };
 
 export function emptyRoom(): RoomState {
-  return { players: [], bus: "", timer: { remainingMs: 0, startedAt: null }, chaos: null, challenges: [] };
+  return { players: [], bus: "", timer: { remainingMs: 0, startedAt: null }, chaos: null, challenges: [], agentFeed: [] };
 }
 
 export function applyEvent(state: RoomState, msg: RoomEvent): RoomState {
@@ -82,6 +95,10 @@ export function applyEvent(state: RoomState, msg: RoomEvent): RoomState {
     case "challenge_answer": return {
       ...state,
       challenges: state.challenges.map(c => c.id === msg.id ? { ...c, answer: msg.answer } : c),
+    };
+    case "agent_note": return {
+      ...state,
+      agentFeed: [...state.agentFeed.filter(n => n.id !== msg.note.id), msg.note].slice(-100),
     };
     case "challenge_resolve": return {
       ...state,

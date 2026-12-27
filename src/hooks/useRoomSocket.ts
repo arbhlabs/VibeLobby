@@ -7,6 +7,10 @@ import {
 type Status = "offline" | "connecting" | "connected" | "reconnecting" | "error";
 type Outgoing = Exclude<ClientMessage, { type: "join" | "leave" }>;
 
+function newNoteId() {
+  return "n_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
 export function updateLocks(locks: FileLock[], event: RoomEvent, now: number): FileLock[] {
   const active = locks.filter(lock => lock.expiresAt > now);
   if (event.type === "leave") return active.filter(lock => lock.playerId !== event.playerId);
@@ -164,6 +168,20 @@ export function useRoomSocket(
     addChallenge: (challenge: Challenge) => send({ type: "challenge_add", challenge }),
     answerChallenge: (id: string, answer: string) => send({ type: "challenge_answer", id, answer }),
     resolveChallenge: (id: string, resolved: boolean) => send({ type: "challenge_resolve", id, resolved }),
+    sendTeamPrompt: (text: string) =>
+      send({ type: "team_prompt", id: newNoteId(), text: text.trim().slice(0, 2000) }),
+    sendAgentNote: (kind: "prompt" | "reply", text: string, noteId?: string) =>
+      send({
+        type: "agent_note",
+        note: {
+          id: noteId ?? newNoteId(),
+          from: id,
+          owner: name.slice(0, 64),
+          kind,
+          text: text.trim().slice(0, 2000),
+          createdAt: Date.now(),
+        },
+      }),
   }), [send]);
 
   return { clockOffset, status, error, room, events, locks, ...actions };

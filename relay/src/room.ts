@@ -1,6 +1,6 @@
 import {
   clientMessage, emptyRoom, MAX_FRAME_BYTES, roomCode,
-  type Challenge, type ClientMessage, type Player, type SharedState, type ServerMessage,
+  type AgentNote, type Challenge, type ClientMessage, type Player, type SharedState, type ServerMessage,
 } from "../../src/types/protocol.ts";
 
 export function route(url: string) {
@@ -24,11 +24,16 @@ export class Room {
 
   constructor(saved?: SharedState, save: (state: SharedState) => void = () => {}) {
     const base = emptyRoom();
-    const { bus, timer, chaos, challenges } = base;
+    const { bus, timer, chaos, challenges, agentFeed } = base;
     // Older persisted rooms have no challenges list yet.
     this.state = saved
-      ? { ...base, ...saved, challenges: Array.isArray(saved.challenges) ? saved.challenges : [] }
-      : { bus, timer, chaos, challenges };
+      ? {
+          ...base,
+          ...saved,
+          challenges: Array.isArray(saved.challenges) ? saved.challenges : [],
+          agentFeed: Array.isArray(saved.agentFeed) ? saved.agentFeed.slice(-100) : [],
+        }
+      : { bus, timer, chaos, challenges, agentFeed };
     this.save = save;
   }
 
@@ -111,11 +116,41 @@ export class Room {
         this.persist({ challenges: this.change(msg.id, { answer }) });
         break;
       }
+      case "team_prompt": {
+        const note: AgentNote = {
+          id: msg.id,
+          from: player.id,
+          owner: player.name.slice(0, 64),
+          kind: "prompt",
+          text: msg.text,
+          createdAt: timestamp,
+        };
+        event = { type: "agent_note", note };
+        this.persist({ agentFeed: this.feed(note) });
+        break;
+      }
+      case "agent_note": {
+        // The relay is the source of truth for owner and time, and a reply may
+        // only fill in a note that already exists in the shared feed.
+        const note: AgentNote = {
+          ...msg.note,
+          from: player.id,
+          owner: player.name.slice(0, 64),
+          createdAt: timestamp,
+        };
+        event = { type: "agent_note", note };
+        this.persist({ agentFeed: this.feed(note) });
+        break;
+      }
       case "challenge_resolve":
         this.persist({ challenges: this.change(msg.id, { resolved: msg.resolved }) });
         break;
     }
     this.broadcast({ ...event, playerId: player.id, timestamp });
+  }
+
+  private feed(note: AgentNote): AgentNote[] {
+    return [...this.state.agentFeed.filter(n => n.id !== note.id), note].slice(-100);
   }
 
   private change(id: string, patch: Partial<Challenge>): Challenge[] {

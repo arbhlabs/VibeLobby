@@ -2633,3 +2633,85 @@ html[data-platform="mac"] .github-open {
 html[data-platform="mac"] .challenge-answering {
   border-radius: 12px;
 }
+
+/* Team agent feed: shared prompts and replies between two people's agents. */
+.teambar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 10px 0;
+  padding: 8px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 12px;
+}
+.teambar-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.teambar-sub {
+  opacity: 0.65;
+}
+.teambar-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.teambar-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 96px;
+  overflow-y: auto;
+}
+.teambar-empty {
+  opacity: 0.55;
+}
+.teamnote {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.teamnote i {
+  opacity: 0.6;
+  font-style: normal;
+  font-size: 11px;
+}
+.teamnote span {
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.teamnote.reply span {
+  opacity: 0.7;
+}
+.teambar-form {
+  display: flex;
+  gap: 6px;
+}
+.teambar-form input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(2, 6, 23, 0.6);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: inherit;
+}
+.teambar-form button {
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+.teambar-form button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

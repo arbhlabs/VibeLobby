@@ -97,12 +97,23 @@ export default function Cockpit({
     id: string;
     text: string;
     challengeId?: string;
+    teamNoteId?: string;
   } | null>(null);
   const [answering, setAnswering] = useState<{ challengeId: string } | null>(null);
   const [pendingReplies, setPendingReplies] = useState<
     { challengeId: string; author: string; agent: string; answer: string }[]
   >([]);
   const [shellReady, setReady] = useState(false);
+  const [teamDraft, setTeamDraft] = useState("");
+  const [teamAutopilot, setTeamAutopilot] = useState(() => {
+    try {
+      return localStorage.getItem("vibelobby.teamAutopilot") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [teamQueue, setTeamQueue] = useState<{ id: string; owner: string; text: string }[]>([]);
+  const teamReply = useRef<{ noteId: string; sentAt: number; sawBusy: boolean } | null>(null);
   const [queued, setQueued] = useState<string | null>(null);
   const log = useRef<Line[]>([]);
   const names = useRef(new Map<string, string>());
@@ -186,6 +197,24 @@ export default function Cockpit({
       case "challenge_resolve":
         add(event.resolved ? "resolved a challenge" : "reopened a challenge");
         break;
+      case "agent_note": {
+        add(
+          event.note.kind === "prompt" ? "sent a team prompt" : "agent replied",
+          event.note.text,
+        );
+        if (event.note.kind === "prompt" && event.playerId !== id) {
+          if (teamAutopilot)
+            setTeamQueue((q) => [
+              ...q,
+              { id: event.note.id, owner: event.note.owner, text: event.note.text },
+            ]);
+          else
+            notice(
+              `Team prompt from ${event.note.owner}. Turn on Team autopilot to send it to ${label}.`,
+            );
+        }
+        break;
+      }
       case "chaos":
         add("set Chaos Mode to", event.modifier ?? "Off");
         break;
@@ -215,8 +244,47 @@ export default function Cockpit({
     status,
     setPresence,
     touchFile,
+    sendTeamPrompt: sendTeamPromptRaw,
+    sendAgentNote,
   } = socket;
   const online = status === "connected";
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("vibelobby.teamAutopilot", teamAutopilot ? "1" : "0");
+    } catch {
+      /* Preferences are optional. */
+    }
+  }, [teamAutopilot]);
+
+  // A teammate's team prompt reaches this agent only when the user opted in.
+  useEffect(() => {
+    if (!code || !online || !teamAutopilot || screen.busy || teamQueue.length === 0) return;
+    const next = teamQueue[0];
+    const prompt = `[Team prompt from ${next.owner}]: "${next.text}" — Work on this in my repo. Keep your final message short: what you did and what is blocked. Your reply is posted to our shared agent feed.`;
+    setTeamQueue((q) => q.slice(1));
+    teamReply.current = { noteId: next.id, sentAt: Date.now(), sawBusy: false };
+    if (tui) sendPrompt(prompt);
+    else setAgentPrompt({ id: crypto.randomUUID(), teamNoteId: next.id, text: prompt });
+  }, [code, online, teamAutopilot, screen.busy, teamQueue, tui]);
+
+  // The TUI has no turn events: post the tail of its screen once it goes quiet.
+  useEffect(() => {
+    const pending = teamReply.current;
+    if (!pending) return;
+    if (screen.busy) {
+      pending.sawBusy = true;
+      return;
+    }
+    if (!pending.sawBusy || Date.now() - pending.sentAt < 3000) return;
+    teamReply.current = null;
+    const reply = screen.lines
+      .filter((line) => line.trim())
+      .slice(-12)
+      .join("\n")
+      .slice(-2000);
+    if (reply && code && online) sendAgentNote("reply", reply, pending.noteId);
+  }, [screen.busy, screen.lines, code, online, sendAgentNote]);
   const active = useRef(locks);
   active.current = locks;
 
@@ -282,6 +350,13 @@ export default function Cockpit({
   }, [tui, shellReady, screen.lines]);
 
   useEffect(() => {
+    // Cache and build files are not work. Keep them out of the room feed.
+    const noisy = (path: string) =>
+      /(^|\/)(\.git|node_modules|dist|build|target|\.venv|venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.next|\.idea|\.tox|\.turbo)(\/|$)/i.test(
+        path,
+      ) ||
+      /\.(pyc|pyo|log|swp|tmp)$/i.test(path) ||
+      /(^|\/)\.ds_store$/i.test(path);
     let stopped = false;
     let off: (() => void) | undefined;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -292,6 +367,7 @@ export default function Cockpit({
         if (stopped) return;
         off = await onFileTouched(({ path }) => {
           if (stopped) return;
+          if (noisy(path)) return;
           refreshTimer ??= setTimeout(() => {
             refreshTimer = undefined;
             refresh((n) => n + 1);
@@ -304,7 +380,7 @@ export default function Cockpit({
             return;
           }
           const now = Date.now();
-          if (now - (touches.get(path) ?? 0) < 350) return;
+          if (now - (touches.get(path) ?? 0) < 2500) return;
           touches.set(path, now);
           const others = active.current.filter(
             (l) => l.playerId !== id && l.path === path && l.expiresAt > now,
@@ -468,6 +544,17 @@ export default function Cockpit({
     return true;
   }
 
+  function submitTeamPrompt() {
+    const text = teamDraft.trim();
+    if (!text) return;
+    if (!online || !sendTeamPromptRaw(text)) {
+      notice("Team prompt not sent. Check the room connection.");
+      return;
+    }
+    setTeamDraft("");
+    notice("Team prompt sent. Your teammate's agent picks it up when it is idle.");
+  }
+
   function askAgent(item: Challenge) {
     // One line on purpose: it survives every CLI's terminal input handling.
     const prompt = `[Challenge from ${item.author}]: "${item.text}" — Answer this challenge for my teammate. Your final reply is posted to the challenge as the answer they see when your turn finishes, so make the final message the answer itself: short, clear and human. Say what is true, what you disagree with, and what you would change. If the code or the Co-op Brain should change, make the edit.`;
@@ -483,7 +570,15 @@ export default function Cockpit({
     );
   }
 
-  function agentTurnEnded({ challengeId, reply }: { challengeId: string; reply: string }) {
+  function agentTurnEnded({ challengeId, teamNoteId, reply }: { challengeId?: string; teamNoteId?: string; reply: string }) {
+    if (teamNoteId) {
+      teamReply.current = null;
+      if (code && online && reply.trim()) socket.sendAgentNote("reply", reply, teamNoteId);
+    }
+    if (!challengeId) {
+      setAnswering(null);
+      return;
+    }
     setAnswering(null);
     const item = state.challenges.find((c) => c.id === challengeId);
     if (!item) return;
@@ -823,6 +918,56 @@ export default function Cockpit({
           </div>
           <div className="views">
             <div className="view" hidden={tab !== "chat"}>
+              {code && (
+                <div className="teambar">
+                  <div className="teambar-top">
+                    <strong>Team agent feed</strong>
+                    <span className="teambar-sub">
+                      {teamAutopilot
+                        ? "A teammate's team prompt goes to your agent when it is idle."
+                        : "Autopilot is off: team prompts wait for you."}
+                    </span>
+                    <label className="teambar-toggle">
+                      <input
+                        type="checkbox"
+                        checked={teamAutopilot}
+                        onChange={(e) => setTeamAutopilot(e.target.checked)}
+                      />
+                      Team autopilot
+                    </label>
+                  </div>
+                  <div className="teambar-feed">
+                    {state.agentFeed.length === 0 ? (
+                      <span className="teambar-empty">No team prompts yet.</span>
+                    ) : (
+                      state.agentFeed.slice(-6).map((note) => (
+                        <div key={note.id} className={"teamnote " + note.kind}>
+                          <b>{note.owner}</b>
+                          <i>{note.kind === "prompt" ? "asked" : "replied"}</i>
+                          <span>{note.text}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form
+                    className="teambar-form"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      submitTeamPrompt();
+                    }}
+                  >
+                    <input
+                      value={teamDraft}
+                      onChange={(e) => setTeamDraft(e.target.value)}
+                      placeholder="Send a task to your teammate's agent…"
+                      aria-label="Team prompt"
+                    />
+                    <button type="submit" disabled={!teamDraft.trim() || !online}>
+                      Send
+                    </button>
+                  </form>
+                </div>
+              )}
               {tui ? (
                 <>
                   <TerminalPane
