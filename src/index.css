@@ -717,7 +717,7 @@ fieldset.battle {
   flex: 1;
   min-height: 0;
 }
-aside:not([hidden]) {
+.workspace > aside:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 56% 44%;
@@ -1533,7 +1533,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 680px) {
-  aside:not([hidden]) {
+  .workspace > aside:not([hidden]) {
     position: absolute;
     z-index: 3;
     inset: 0 auto 0 0;
@@ -2281,7 +2281,7 @@ html[data-platform="mac"] .players {
   backdrop-filter: blur(18px);
   border-bottom-color: rgb(255 255 255 / 6%);
 }
-html[data-platform="mac"] aside:not([hidden]) {
+html[data-platform="mac"] .workspace > aside:not([hidden]) {
   background: rgb(11 13 18 / 74%);
   -webkit-backdrop-filter: blur(22px) saturate(1.3);
   backdrop-filter: blur(22px) saturate(1.3);
@@ -2737,3 +2737,77 @@ html[data-platform="mac"] .challenge-answering {
 .usage-ring .ring-fill { fill: none; stroke: var(--accent, #f97316); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dasharray 0.4s ease; }
 .usage-ring b { position: absolute; top: 13px; font-size: 10px; font-weight: 600; }
 .usage-ring small { font-size: 10px; opacity: 0.6; margin-top: 2px; }
+
+.views { position: relative; }
+.views-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  grid-template-rows: minmax(0, 1fr);
+}
+.view-chat, .view-side input { min-width: 0; }
+.view-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid rgba(255,255,255,0.08);
+}
+.view-side > .stage { min-height: 210px; }
+.view-side .challenges { border-top: 1px solid var(--line); }
+.view-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  background: rgba(10,12,14,0.97);
+}
+.unified { gap: 10px; padding-inline: 14px; }
+.unified-title { font-size: 13px; white-space: nowrap; }
+.unified-sub {
+  font-size: 12px;
+  opacity: 0.6;
+  margin-right: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.unified button.mini[aria-pressed] { font-size: 12px; padding: 4px 10px; }
+@media (max-width: 1150px) {
+  .views-split { grid-template-columns: minmax(0, 1fr) 330px; }
+  .unified-sub { visibility: hidden; width: 0; }
+}
+.views-split .composer-foot { flex-wrap: wrap; }
+.views-split .composer-foot .hint { display: none; }
+.views-split .teambar-sub { order: 1; width: 100%; }
+.views-split .teambar-toggle + .teambar-toggle { margin-left: 4px; }
+.view-side .room-sub { min-width: 0; }
+.view-side .room-bar { flex-shrink: 0; }
+.view-side .event { overflow-wrap: anywhere; }
+.view-side .room-sub { display: none; }
+.view-side .room-bar, .challenge-count { white-space: nowrap; }
+.view-side .room-bar { background: var(--panel); }
+.view-side .challenge-count { color: var(--accent-bright); background: var(--accent-soft); border-color: var(--line); }
+.teambar-toggle { white-space: nowrap; gap: 6px; font-size: 12px; }
+.teambar-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  min-height: 0;
+  accent-color: var(--accent);
+}
+.views-split .teambar { background: var(--panel); border-color: var(--line); margin: 12px 16px 0; padding: 12px; gap: 8px; }
+.views-split .teambar-form input { background: var(--bg2); }
+.views-split .chat-empty { gap: 14px; }
+.views-split .chat-hero h2 { font-size: 17px; }
+.views-split .chat-hero code { overflow-wrap: anywhere; }
+.views-split .composer-foot { justify-content: flex-end; }
+@media (max-height: 760px) {
+  .views-split .teambar-feed { max-height: 44px; }
+  .views-split .view-chat { overflow-y: auto; }
+  .views-split .chat { min-height: 235px; }
+}
+.teamnote { flex: none; flex-wrap: wrap; }
+.teamnote span { white-space: pre-wrap; overflow-wrap: anywhere; flex: 1 1 180px; }
+.teamnote.thought i { color: var(--accent-bright); }
+.teambar-feed { max-height: clamp(88px, 15vh, 185px); }

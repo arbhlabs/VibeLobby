@@ -32,3 +32,6 @@ serde_json = "1"
 
 [profile.release]
 debug = false
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

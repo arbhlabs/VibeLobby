@@ -182,7 +182,6 @@ export default function AgentChat({
   onPrefillUsed,
   onTurnStart,
   onTurnEnd,
-  onActivity,
 }: {
   agentKey: PresetId;
   agentLabel: string;
@@ -201,17 +200,8 @@ export default function AgentChat({
   onTurnStart?: (challengeId: string) => void;
   onTurnEnd?: (turn: { challengeId?: string; teamNoteId?: string; reply: string }) => void;
   /** Called with the newest agent line, so the room can show it live. */
-  onActivity?: (line: string) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
-  const lastLine = useRef("");
-  useEffect(() => {
-    const last = [...lines].reverse().find((line) => line.trim().length > 2);
-    const text = (last ?? "").trim();
-    if (!text || text === lastLine.current) return;
-    lastLine.current = text;
-    onActivity?.(text);
-  }, [lines, onActivity]);
   const [draft, setDraft] = useState("");
   const [ticks, tick] = useState(0);
   const feed = useRef<HTMLDivElement>(null);
@@ -345,39 +335,12 @@ export default function AgentChat({
                 <Icon />
               </span>
               <div>
-                <h2>{agentLabel} is ready in your repo</h2>
+                <h2>{agentLabel} is ready</h2>
                 <p>
-                  Type below to prompt {agentLabel}. It runs locally in{" "}
-                  <code className="mono">{root || "your repo"}</code> with your skills,
-                  MCPs and logins — no terminal needed.
+                  Ask your agent to explore or edit <code className="mono">{root || "your repo"}</code>.
                 </p>
               </div>
             </div>
-            <ul className="hero-tips">
-              <li>
-                <b>Ask in plain language.</b> {agentLabel} reads, edits and runs commands
-                in this folder.
-              </li>
-              <li>
-                <b>Talk instead of typing.</b> Press the mic in the composer. A local AI
-                voice model turns your speech into text on this computer — free, no account.
-              </li>
-              <li>
-                <b>{solo ? "Invite a friend when you want." : "Your friend has their own agent."}</b>{" "}
-                {solo ? (
-                  <>
-                    Click <b>Invite a friend</b> in the top bar. Your agent keeps running in
-                    the same session.
-                  </>
-                ) : (
-                  <>Coordinate in the Room Chat tab or the shared Co-op Brain.</>
-                )}
-              </li>
-              <li>
-                <b>Ideas live in the Co-op Brain.</b> The side panel saves every idea and
-                decision to <code>.agent-bus.md</code> in your repo, and every agent reads it.
-              </li>
-            </ul>
             <div className="chips">
               <span className="chips-label">Try</span>
               {suggestions.map((s) => (

@@ -1,17 +1,15 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
 import {
   Copy,
   Dice5,
   FolderGit2,
   LogOut,
-  MessageSquare,
   Monitor,
   PanelLeft,
   SquareTerminal,
-  Swords,
   TriangleAlert,
   UserPlus,
-  Users,
   X,
 } from "lucide-react";
 import { useRoomSocket } from "../hooks/useRoomSocket";
@@ -57,7 +55,7 @@ import { Battle, Push } from "./RoomTools";
 const modifiers = ["Blind Preview", "Swap Alert", "No Undo"];
 const platform = detectPlatform();
 let watcher = Promise.resolve();
-type Tab = "chat" | "room" | "challenges" | "preview" | "terminal";
+type Tab = "chat" | "preview" | "terminal";
 
 /**
  * The coding workspace. Opens solo with your agent. A room is optional: press
@@ -98,8 +96,6 @@ export default function Cockpit({
   const [conflict, setConflict] = useState<{ text: string; until: number } | null>(null);
   const [clock, setClock] = useState(Date.now());
   const [watchError, fail] = useState("");
-  const [unread, setUnread] = useState(0);
-  const [challengeUnread, setChallengeUnread] = useState(0);
   const [agentPrompt, setAgentPrompt] = useState<{
     id: string;
     text: string;
@@ -119,15 +115,11 @@ export default function Cockpit({
       return true;
     }
   });
-  const [teamAutopilot, setTeamAutopilot] = useState(() => {
-    try {
-      return localStorage.getItem("vibelobby.teamAutopilot") === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [teamAutopilot, setTeamAutopilot] = useState(false);
   const [teamQueue, setTeamQueue] = useState<{ id: string; owner: string; text: string }[]>([]);
-  const teamReply = useRef<{ noteId: string; sentAt: number; sawBusy: boolean } | null>(null);
+  const [teamRunning, setTeamRunning] = useState(false);
+  const pendingTeam = useRef<string | null>(null);
+  const seenTasks = useRef(new Set<string>());
   const [queued, setQueued] = useState<string | null>(null);
   const log = useRef<Line[]>([]);
   const names = useRef(new Map<string, string>());
@@ -137,8 +129,6 @@ export default function Cockpit({
   const shell = useRef<TerminalHandle>(null);
   const launched = useRef(false);
   const launchAt = useRef(0);
-  const tabRef = useRef<Tab>("chat");
-  tabRef.current = tab;
   const account = profiles.find((item) => item.id === profileId) ?? null;
   const preset: PresetId =
     account?.agentId ??
@@ -196,8 +186,6 @@ export default function Cockpit({
         add("edited", event.path);
         break;
       case "chat":
-        if (event.playerId !== id && tabRef.current !== "room")
-          setUnread((n) => n + 1);
         add("", event.text);
         break;
       case "git_sync":
@@ -205,32 +193,21 @@ export default function Cockpit({
         break;
       case "challenge_add":
         add("posted a challenge", event.challenge.text);
-        if (event.playerId !== id && tabRef.current !== "challenges")
-          setChallengeUnread((n) => n + 1);
         break;
       case "challenge_answer":
         add("answered a challenge", event.answer);
-        if (event.playerId !== id && event.answer && tabRef.current !== "challenges")
-          setChallengeUnread((n) => n + 1);
         break;
       case "challenge_resolve":
         add(event.resolved ? "resolved a challenge" : "reopened a challenge");
         break;
       case "agent_note": {
-        add(
-          event.note.kind === "prompt" ? "sent a team prompt" : "agent replied",
-          event.note.text,
-        );
-        if (event.note.kind === "prompt" && event.playerId !== id) {
-          if (teamAutopilot)
-            setTeamQueue((q) => [
-              ...q,
-              { id: event.note.id, owner: event.note.owner, text: event.note.text },
-            ]);
-          else
-            notice(
-              `Team prompt from ${event.note.owner}. Turn on Team autopilot to send it to ${label}.`,
-            );
+        const note = event.note;
+        if (note.kind !== "prompt" || seenTasks.current.has(note.id)) break;
+        seenTasks.current.add(note.id);
+        if (teamAutopilot) {
+          setTeamQueue((q) => [...q, note].slice(0, 5));
+        } else if (event.playerId !== id) {
+          notice(`Team task from ${note.owner}. Autopilot is off.`);
         }
         break;
       }
@@ -268,13 +245,14 @@ export default function Cockpit({
   } = socket;
   const online = status === "connected";
 
+  // Consent and in-flight output belong to this room and this account only.
   useEffect(() => {
-    try {
-      localStorage.setItem("vibelobby.teamAutopilot", teamAutopilot ? "1" : "0");
-    } catch {
-      /* Preferences are optional. */
-    }
-  }, [teamAutopilot]);
+    setTeamAutopilot(false);
+    setTeamQueue([]);
+    setTeamRunning(false);
+    seenTasks.current.clear();
+    return () => { pendingTeam.current = null; };
+  }, [code, endpoint, profileId, preset, root]);
 
   useEffect(() => {
     try {
@@ -312,20 +290,22 @@ export default function Cockpit({
     if (reply) agentTurnEnded({ challengeId: answering.challengeId, reply });
   }, [tui, screen.busy, screen.lines, answering]);
 
-  // Live thoughts: while the agent works, send its newest line to the room so
-  // both people can see the work moving.
+  // Share activity labels, never an arbitrary terminal row or shell prompt.
   const lastThought = useRef("");
   useEffect(() => {
-    if (!tui || !code || !online || !screen.busy) return;
-    const timer = setInterval(() => {
-      const last = [...screen.lines].reverse().find((line) => line.trim().length > 2);
-      const text = (last ?? "").trim().slice(-280);
-      if (!text || text === lastThought.current) return;
-      lastThought.current = text;
-      socket.sendAgentNote("thought", text);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [tui, code, online, screen.busy, screen.lines, socket]);
+    if (!online || !code || !screen.busy || !launched.current) return;
+    const activity = screen.lines.slice(-12).join("\n");
+    const action = /\b(?:editing|writing|patching)\b/i.test(activity) ? "Editing files"
+      : /\b(?:testing|running tests)\b/i.test(activity) ? "Running tests"
+      : /\b(?:reading|searching|exploring)\b/i.test(activity) ? "Reading project files"
+      : "Working";
+    if (action === lastThought.current) return;
+    lastThought.current = action;
+    sendAgentNote("thought", label + " · " + action);
+  }, [online, code, screen.busy, screen.lines, label, sendAgentNote]);
+  useEffect(() => {
+    if (!screen.busy) lastThought.current = "";
+  }, [screen.busy]);
 
   // The relay stores no history, so keep the local room log across restarts.
   useEffect(() => {
@@ -372,34 +352,32 @@ export default function Cockpit({
     };
   }, []);
 
-  // A teammate's team prompt reaches this agent only when the user opted in.
+  // Only live, explicit team tasks trigger a turn. Snapshots, progress and
+  // replies never start work. Each agent writes a separate reply.
   useEffect(() => {
-    if (!code || !online || !teamAutopilot || screen.busy || teamQueue.length === 0) return;
+    if (!code || !online || !teamAutopilot || screen.busy || pendingTeam.current || !teamQueue.length) return;
     const next = teamQueue[0];
-    const prompt = `[Team prompt from ${next.owner}]: "${next.text}" — Work on this in my repo. Keep your final message short: what you did and what is blocked. Your reply is posted to our shared agent feed.`;
-    setTeamQueue((q) => q.slice(1));
-    teamReply.current = { noteId: next.id, sentAt: Date.now(), sawBusy: false };
-    if (tui) sendPrompt(prompt);
-    else setAgentPrompt({ id: crypto.randomUUID(), teamNoteId: next.id, text: prompt });
-  }, [code, online, teamAutopilot, screen.busy, teamQueue, tui]);
+    const token = crypto.randomUUID();
+    pendingTeam.current = token;
+    setTeamRunning(true);
+    setTeamQueue(q => q.slice(1));
+    const context = state.agentFeed.filter(n => n.kind !== "thought" && n.id !== next.id)
+      .slice(-6).map(n => [n.owner, n.text.slice(0, 700)]);
+    const prompt = JSON.stringify({ previousMessages: context, task: next.text, from: next.owner });
+    const home = account?.env[preset === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] || null;
+    setPresence("active");
+    sendAgentNote("thought", label + " · Working on " + next.owner + "’s team task");
+    const finish = (kind: "reply" | "thought", text: string) => {
+      if (pendingTeam.current !== token) return;
+      pendingTeam.current = null;
+      setTeamRunning(false);
+      setPresence("done");
+      if (!sendAgentNote(kind, label + " · " + text)) notice("Room disconnected. Could not share the result.");
+    };
+    invoke<string>("team_turn", { agent: preset, prompt, home })
+      .then(reply => finish("reply", reply), error => finish("thought", String(error)));
+  }, [code, online, teamAutopilot, screen.busy, teamQueue, teamRunning, state.agentFeed, account, preset, label, setPresence, sendAgentNote]);
 
-  // The TUI has no turn events: post the tail of its screen once it goes quiet.
-  useEffect(() => {
-    const pending = teamReply.current;
-    if (!pending) return;
-    if (screen.busy) {
-      pending.sawBusy = true;
-      return;
-    }
-    if (!pending.sawBusy || Date.now() - pending.sentAt < 3000) return;
-    teamReply.current = null;
-    const reply = screen.lines
-      .filter((line) => line.trim())
-      .slice(-12)
-      .join("\n")
-      .slice(-2000);
-    if (reply && code && online) sendAgentNote("reply", reply, pending.noteId);
-  }, [screen.busy, screen.lines, code, online, sendAgentNote]);
   const active = useRef(locks);
   active.current = locks;
 
@@ -419,15 +397,6 @@ export default function Cockpit({
     }, 500);
     return () => clearInterval(timer);
   }, [conflict]);
-
-  useEffect(() => {
-    if (tab === "room") setUnread(0);
-    if (tab === "challenges") setChallengeUnread(0);
-  }, [tab]);
-
-  useEffect(() => {
-    if (!code && (tab === "room" || tab === "challenges")) setTab("chat");
-  }, [code, tab]);
 
   // After launching a CLI, wait for its first paint to go quiet, then type the
   // prompt the user sent from the chat composer.
@@ -667,7 +636,7 @@ export default function Cockpit({
       return;
     }
     setTeamDraft("");
-    notice("Team prompt sent. Your teammate's agent picks it up when it is idle.");
+    notice("Task shared. Agents with autopilot on can answer.");
   }
 
   function askAgent(item: Challenge) {
@@ -685,11 +654,7 @@ export default function Cockpit({
     );
   }
 
-  function agentTurnEnded({ challengeId, teamNoteId, reply }: { challengeId?: string; teamNoteId?: string; reply: string }) {
-    if (teamNoteId) {
-      teamReply.current = null;
-      if (code && online && reply.trim()) socket.sendAgentNote("reply", reply, teamNoteId);
-    }
+  function agentTurnEnded({ challengeId, reply }: { challengeId?: string; teamNoteId?: string; reply: string }) {
     if (!challengeId) {
       setAnswering(null);
       return;
@@ -985,54 +950,30 @@ export default function Cockpit({
           />
         </aside>
         <section className="mainpane">
-          <div className="bar tabs" role="group" aria-label="Workspace views">
-            <button
-              aria-pressed={tab === "chat"}
-              onClick={() => setTab("chat")}
-            >
-              <MessageSquare />
-              Agent Chat
-            </button>
-            {code && (
-              <button
-                aria-pressed={tab === "room"}
-                onClick={() => setTab("room")}
-              >
-                <Users />
-                Room Chat
-                <span className="tab-sub">with teammates</span>
-                {unread > 0 && <i className="count-badge">{unread}</i>}
-              </button>
-            )}
-            {code && (
-              <button
-                aria-pressed={tab === "challenges"}
-                onClick={() => setTab("challenges")}
-              >
-                <Swords />
-                Challenges
-                {challengeUnread > 0 && <i className="count-badge">{challengeUnread}</i>}
-              </button>
-            )}
-            <button
-              aria-pressed={tab === "preview"}
-              onClick={() => setTab("preview")}
-            >
+          <div className="bar tabs unified" role="group" aria-label="Workspace actions">
+            <strong className="unified-title">{code ? "Team workspace" : "Workspace"}</strong>
+            <span className="unified-sub">
+              {code
+                ? "Shared room · Local agent"
+                : "Local agent"}
+            </span>
+            <button className="mini" aria-pressed={tab === "preview"} onClick={() => setTab(tab === "preview" ? "chat" : "preview")}>
               <Monitor />
-              Live Preview
+              Preview
             </button>
             {!tui && (
               <button
+                className="mini"
                 aria-pressed={tab === "terminal"}
-                onClick={() => setTab("terminal")}
+                onClick={() => setTab(tab === "terminal" ? "chat" : "terminal")}
               >
                 <SquareTerminal />
-                Raw Terminal
+                Terminal
               </button>
             )}
           </div>
-          <div className="views">
-            <div className="view" hidden={tab !== "chat"}>
+          <div className={"views" + (code ? " views-split" : "")}>
+            <div className="view view-chat">
               {usageReport && (
                 <div className="usage-rings" aria-label="Account usage">
                   {usageReport.accounts.map((account) => (
@@ -1087,37 +1028,48 @@ export default function Cockpit({
               {code && (
                 <div className="teambar">
                   <div className="teambar-top">
-                    <strong>Team agent feed</strong>
+                    <strong>Team activity</strong>
                     <span className="teambar-sub">
                       {teamAutopilot
-                        ? "A teammate's team prompt goes to your agent when it is idle."
-                        : "Autopilot is off: team prompts wait for you."}
+                        ? "Team tasks run automatically. Shared context only."
+                        : "Autopilot is off. Only shared updates appear here."}
                     </span>
                     <label className="teambar-toggle">
                       <input
                         type="checkbox"
+                        disabled={preset !== "codex" && preset !== "claude"}
                         checked={teamAutopilot}
-                        onChange={(e) => setTeamAutopilot(e.target.checked)}
+                        onChange={(e) => {
+                          setTeamAutopilot(e.target.checked);
+                          if (!e.target.checked) setTeamQueue([]);
+                        }}
                       />
-                      Team autopilot
+                      Autopilot
                     </label>
-                    <label className="teambar-toggle">
+                    {tui && <label className="teambar-toggle">
                       <input
                         type="checkbox"
                         checked={autoChallenges}
                         onChange={(e) => setAutoChallenges(e.target.checked)}
                       />
-                      Auto-work challenges
-                    </label>
+                      Auto-answer challenges
+                    </label>}
                   </div>
-                  <div className="teambar-feed">
+                  <div className="teambar-feed" aria-label="Shared agent updates">
+                    {state.players.filter(p => p.id !== id).map(p => (
+                      <div className="teamnote" key={p.id}>
+                        <b>{p.name}</b>
+                        <i>{agentInfo(p.agent ?? "custom").label} · {p.status === "active" ? "Working" : p.status}</i>
+                      </div>
+                    ))}
+                    {teamRunning && <div role="status">{label} is working · {teamQueue.length} queued</div>}
                     {state.agentFeed.length === 0 ? (
-                      <span className="teambar-empty">No team prompts yet.</span>
+                      <span className="teambar-empty">No shared updates yet.</span>
                     ) : (
-                      state.agentFeed.slice(-6).map((note) => (
+                      state.agentFeed.slice().reverse().map((note) => (
                         <div key={note.id} className={"teamnote " + note.kind}>
                           <b>{note.owner}</b>
-                          <i>{note.kind === "prompt" ? "asked" : "replied"}</i>
+                          <i>{note.kind === "prompt" ? "asked" : note.kind === "thought" ? "update" : "replied"}</i>
                           <span>{note.text}</span>
                         </div>
                       ))
@@ -1133,7 +1085,7 @@ export default function Cockpit({
                     <input
                       value={teamDraft}
                       onChange={(e) => setTeamDraft(e.target.value)}
-                      placeholder="Send a task to your teammate's agent…"
+                      placeholder="Give the team a task…"
                       aria-label="Team prompt"
                     />
                     <button type="submit" disabled={!teamDraft.trim() || !online}>
@@ -1182,55 +1134,50 @@ export default function Cockpit({
                   onPrefillUsed={() => setAgentPrompt(null)}
                   onTurnStart={(challengeId) => setAnswering({ challengeId })}
                   onTurnEnd={agentTurnEnded}
-                  onActivity={(line) => {
-                    if (!code || !online) return;
-                    const text = line.slice(-280);
-                    if (!text || text === lastThought.current) return;
-                    lastThought.current = text;
-                    socket.sendAgentNote("thought", text);
-                  }}
                 />
               )}
             </div>
-            {code && tab === "room" && (
-              <RoomChat
-                log={log.current}
-                count={count}
-                code={code}
-                chat={socket.chat}
-                online={online}
-                notice={notice}
-                notes={state.agentFeed}
+            {code && (
+              <aside className="view-side" aria-label="Team">
+                <RoomChat
+                  log={log.current}
+                  count={count}
+                  code={code}
+                  chat={socket.chat}
+                  online={online}
+                  notice={notice}
+                  notes={state.agentFeed}
+                />
+                <Challenges
+                  challenges={state.challenges}
+                  name={name}
+                  online={online}
+                  onAdd={addChallenge}
+                  onAnswer={(challengeId, answer) => {
+                    if (!socket.answerChallenge(challengeId, answer))
+                      notice("Answer not sent. Check the relay.");
+                  }}
+                  onResolve={(challengeId, resolved) => {
+                    if (!socket.resolveChallenge(challengeId, resolved))
+                      notice("Could not update the challenge. Check the relay.");
+                  }}
+                  onAskAgent={askAgent}
+                  answeringId={answering?.challengeId ?? null}
+                  agentLabel={label}
+                  onSaveToBrain={saveChallengeToBrain}
               />
-            )}
-            {code && tab === "challenges" && (
-              <Challenges
-                challenges={state.challenges}
-                name={name}
-                online={online}
-                onAdd={addChallenge}
-                onAnswer={(challengeId, answer) => {
-                  if (!socket.answerChallenge(challengeId, answer))
-                    notice("Answer not sent. Check the relay.");
-                }}
-                onResolve={(challengeId, resolved) => {
-                  if (!socket.resolveChallenge(challengeId, resolved))
-                    notice("Could not update the challenge. Check the relay.");
-                }}
-                onAskAgent={askAgent}
-                answeringId={answering?.challengeId ?? null}
-                agentLabel={label}
-                onSaveToBrain={saveChallengeToBrain}
-              />
+              </aside>
             )}
             {tab === "preview" && (
-              <PreviewPane
-                blind={code ? state.chaos === "Blind Preview" : false}
-                notice={notice}
-              />
+              <div className="view-overlay">
+                <PreviewPane
+                  blind={code ? state.chaos === "Blind Preview" : false}
+                  notice={notice}
+                />
+              </div>
             )}
             {!tui && (
-              <div className="view" hidden={tab !== "terminal"}>
+              <div className="view-overlay" hidden={tab !== "terminal"}>
                 <TerminalPane
                   ref={shell}
                   key={profileId || preset}

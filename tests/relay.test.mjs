@@ -66,6 +66,7 @@ async function exercise(t, base) {
   assert.deepEqual(snapB, {
     players: [{ ...player("a"), status: "idle" }, player("b")],
     bus: "ready ✓", timer, chaos: "swap",
+    agentFeed: [],
   });
   assert.equal((await a.next("join")).playerId, "b");
   b.send({ type: "challenge_answer", id: "c_1", answer: "  It is solo first.  " });
@@ -85,6 +86,17 @@ async function exercise(t, base) {
     assert.equal((await a.next(msg.type)).playerId, "b");
     await b.next(msg.type);
   }
+  b.send({ type: "team_prompt", id: "task", text: "Review this" });
+  const task = (await a.next("agent_note")).note;
+  assert.equal(task.kind, "prompt");
+  assert.equal((await b.next("agent_note")).note.id, task.id);
+  for (const [client, id, kind] of [[a, "progress", "thought"], [a, "one", "reply"], [b, "two", "reply"]]) {
+    client.send({ type: "agent_note", note: { ...task, id, kind, text: id, owner: "fake" } });
+    const event = await a.next("agent_note");
+    assert.equal(event.note.from, client === a ? "a" : "b");
+    assert.notEqual(event.note.owner, "fake");
+    assert.deepEqual((await b.next("agent_note")).note, event.note);
+  }
   b.ws.close();
   assert.equal((await a.next("leave")).playerId, "b");
   const bad = await client(t, base, "ABC");
@@ -94,6 +106,7 @@ async function exercise(t, base) {
   c.send(join("c"));
   const snapC = (await c.next("snapshot")).state;
   assert.equal(snapC.bus, "ready ✓");
+  assert.deepEqual(snapC.agentFeed.map(n => n.id), ["task", "progress", "one", "two"]);
   assert.equal(snapC.challenges.length, 1);
   assert.equal(snapC.challenges[0].answer, "It is solo first.");
   assert.equal(snapC.challenges[0].resolved, true);

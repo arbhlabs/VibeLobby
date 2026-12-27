@@ -66,7 +66,9 @@ function connect() {
         clearTimeout(timer);
         online = true;
         state = msg.state;
-        events = [];
+        events = (state.agentFeed ?? []).map(note => ({
+          type: "agent_note", timestamp: note.createdAt, note,
+        }));
         log("joined", ROOM, "as", NAME);
         resolve();
         return;
@@ -76,6 +78,9 @@ function connect() {
       if (msg.type === "chat") events[events.length - 1] = msg;
       if (msg.type === "join") {
         state.players = [...state.players.filter((p) => p.id !== msg.playerId), msg.player];
+      } else if (msg.type === "presence") {
+        state.players = state.players.map(p =>
+          p.id === msg.playerId ? { ...p, status: msg.status } : p);
       } else if (msg.type === "leave") {
         state.players = state.players.filter((p) => p.id !== msg.playerId);
       } else if (msg.type === "agent_note") {
@@ -124,7 +129,7 @@ const tools = [
   },
   {
     name: "post_note",
-    description: "Post an agent note: what the agent is doing (thought) or its answer (reply).",
+    description: "Share a progress update (thought), answer (reply), or explicit team task (prompt). Only prompts trigger autopilot.",
     inputSchema: {
       type: "object",
       properties: {
@@ -183,6 +188,7 @@ async function call(name, args = {}) {
       return events.slice(-limit).map((e) => ({
         time: new Date(e.timestamp || Date.now()).toISOString(),
         type: e.type,
+        ...(e.note && { id: e.note.id, kind: e.note.kind }),
         from: e.note?.owner || e.challenge?.author || e.path || e.player?.name || "",
         text: e.note?.text || e.challenge?.text || e.text || e.answer || e.path || "",
       }));

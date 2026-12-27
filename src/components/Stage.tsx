@@ -35,7 +35,7 @@ export function RoomChat({
   useEffect(() => {
     const el = feed.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [count, notes.length]);
+  }, [count, notes]);
   // People and agents in one stream, oldest first.
   const merged = [
     ...log.slice(-500).map((line, i) => ({
@@ -93,7 +93,7 @@ export function RoomChat({
           <div className="feed-empty">
             <p>
               {online
-                ? "No room activity yet. Say hi to your teammate below — your AI agent lives in the Agent Chat tab."
+                ? "No room activity yet. Say hi to your teammate below — your agent is on the left."
                 : "Waiting for the relay…"}
             </p>
           </div>
@@ -105,7 +105,7 @@ export function RoomChat({
               <div>
                 <strong>{row.note.owner}'s agent</strong>
                 {row.note.kind === "thought"
-                  ? " thinking: "
+                  ? " update: "
                   : row.note.kind === "prompt"
                     ? " got a task: "
                     : " replied: "}
@@ -139,7 +139,7 @@ export function RoomChat({
       >
         <input
           aria-label="Message teammates"
-          placeholder={online ? "Message teammates (not your AI agent)…" : "Room chat offline"}
+          placeholder={online ? "Message teammates…" : "Room chat offline"}
           maxLength={4096}
           disabled={!online}
           value={text}

@@ -1,6 +1,7 @@
 mod files;
 mod git;
 mod instance;
+mod team;
 mod usage;
 mod watcher;
 
@@ -48,6 +49,7 @@ pub fn run() {
         .manage(watcher::WatchState::default())
         .invoke_handler(tauri::generate_handler![
             check_cli,
+            team::team_turn,
             files::list_files,
             files::read_bus,
             files::write_bus,
