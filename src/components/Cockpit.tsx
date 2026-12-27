@@ -320,6 +320,30 @@ export default function Cockpit({
     return () => clearInterval(timer);
   }, [tui, code, online, screen.busy, screen.lines, socket]);
 
+  // The relay stores no history, so keep the local room log across restarts.
+  useEffect(() => {
+    if (!code) return;
+    try {
+      const raw = localStorage.getItem("vibelobby.log." + code);
+      const saved = raw ? (JSON.parse(raw) as typeof log.current) : [];
+      if (saved.length && log.current.length === 0) {
+        log.current = saved;
+        total(saved.length);
+      }
+    } catch {
+      /* a broken cache must not stop the room */
+    }
+  }, [code]);
+
+  useEffect(() => {
+    if (!code || !count) return;
+    try {
+      localStorage.setItem("vibelobby.log." + code, JSON.stringify(log.current.slice(-300)));
+    } catch {
+      /* storage may be full; the live view still works */
+    }
+  }, [code, count]);
+
   // Usage bars for the running account, from what the CLI prints on screen.
   const usage = (() => {
     const text = screen.lines.slice(-60).join("\n");
@@ -1123,6 +1147,13 @@ export default function Cockpit({
                   onPrefillUsed={() => setAgentPrompt(null)}
                   onTurnStart={(challengeId) => setAnswering({ challengeId })}
                   onTurnEnd={agentTurnEnded}
+                  onActivity={(line) => {
+                    if (!code || !online) return;
+                    const text = line.slice(-280);
+                    if (!text || text === lastThought.current) return;
+                    lastThought.current = text;
+                    socket.sendAgentNote("thought", text);
+                  }}
                 />
               )}
             </div>

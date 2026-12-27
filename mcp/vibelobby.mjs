@@ -13,6 +13,8 @@
 //   VIBELOBBY_NAME   name other people see, default "MCP agent"
 
 import { createInterface } from "node:readline";
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const RELAY = process.env.VIBELOBBY_RELAY || "wss://vibelobby-relay.steep-thunder-6d3a.workers.dev";
 const ROOM = (process.env.VIBELOBBY_ROOM || "").trim().toUpperCase();
@@ -156,6 +158,11 @@ const tools = [
       required: ["text"],
     },
   },
+  {
+    name: "usage",
+    description: "Read Claude Code and Codex usage on this machine: 5-hour and weekly percent, live or stale.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 async function call(name, args = {}) {
@@ -232,6 +239,15 @@ async function call(name, args = {}) {
       };
       if (!send({ type: "challenge_add", challenge })) throw new Error("send failed");
       return { added: true, id: challenge.id };
+    }
+    case "usage": {
+      const script = fileURLToPath(new URL("../scripts/usage.mjs", import.meta.url));
+      const out = await new Promise((resolve, reject) => {
+        execFile(process.execPath, [script], { timeout: 15000 }, (err, stdout, stderr) =>
+          err ? reject(new Error(String(stderr || err.message).slice(0, 300))) : resolve(stdout),
+        );
+      });
+      return JSON.parse(out);
     }
     default:
       throw new Error("unknown tool: " + name);

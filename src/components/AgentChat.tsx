@@ -182,6 +182,7 @@ export default function AgentChat({
   onPrefillUsed,
   onTurnStart,
   onTurnEnd,
+  onActivity,
 }: {
   agentKey: PresetId;
   agentLabel: string;
@@ -199,8 +200,18 @@ export default function AgentChat({
   onPrefillUsed?: () => void;
   onTurnStart?: (challengeId: string) => void;
   onTurnEnd?: (turn: { challengeId?: string; teamNoteId?: string; reply: string }) => void;
+  /** Called with the newest agent line, so the room can show it live. */
+  onActivity?: (line: string) => void;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const lastLine = useRef("");
+  useEffect(() => {
+    const last = [...lines].reverse().find((line) => line.trim().length > 2);
+    const text = (last ?? "").trim();
+    if (!text || text === lastLine.current) return;
+    lastLine.current = text;
+    onActivity?.(text);
+  }, [lines, onActivity]);
   const [draft, setDraft] = useState("");
   const [ticks, tick] = useState(0);
   const feed = useRef<HTMLDivElement>(null);
