@@ -2725,3 +2725,15 @@ html[data-platform="mac"] .challenge-answering {
 .usage-bar i { display: block; width: 120px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 .usage-bar i b { display: block; height: 100%; background: var(--accent, #f97316); }
 .usage-bar em { opacity: 0.65; font-style: normal; }
+
+/* Live usage rings, 5-hour and weekly, from the account files. */
+.usage-rings { display: flex; flex-wrap: wrap; gap: 20px; padding: 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+.usage-ring-card { display: flex; flex-direction: column; gap: 6px; }
+.usage-ring-name { display: flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; opacity: 0.72; }
+.usage-ring-state { font-style: normal; font-size: 10px; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); text-transform: none; opacity: 0.9; }
+.usage-ring-row { display: flex; gap: 14px; }
+.usage-ring { position: relative; display: grid; place-items: center; }
+.usage-ring .ring-track { fill: none; stroke: rgba(255, 255, 255, 0.14); stroke-width: 3.5; }
+.usage-ring .ring-fill { fill: none; stroke: var(--accent, #f97316); stroke-width: 3.5; stroke-linecap: round; transition: stroke-dasharray 0.4s ease; }
+.usage-ring b { position: absolute; top: 13px; font-size: 10px; font-weight: 600; }
+.usage-ring small { font-size: 10px; opacity: 0.6; margin-top: 2px; }

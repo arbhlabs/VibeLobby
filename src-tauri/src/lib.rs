@@ -1,6 +1,7 @@
 mod files;
 mod git;
 mod instance;
+mod usage;
 mod watcher;
 
 use std::path::PathBuf;
@@ -55,7 +56,8 @@ pub fn run() {
             git::git_commit_push,
             git::github_clone,
             watcher::start_watching,
-            watcher::stop_watching
+            watcher::stop_watching,
+            usage::usage_read
         ])
         .run(tauri::generate_context!());
     if let Err(error) = result {

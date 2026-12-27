@@ -16,7 +16,14 @@ import {
 } from "lucide-react";
 import { useRoomSocket } from "../hooks/useRoomSocket";
 import { useAgentScreen } from "../hooks/useAgentScreen";
-import { onFileTouched, readBus, startWatching, stopWatching } from "../lib/tauriApi";
+import {
+  onFileTouched,
+  readBus,
+  startWatching,
+  stopWatching,
+  usageRead,
+  type UsageReport,
+} from "../lib/tauriApi";
 import { agentCommand, agentInfo, icons } from "../lib/agents";
 import { tuiInputReady } from "../lib/agentView";
 import { appendDecision } from "../lib/challenges";
@@ -344,32 +351,26 @@ export default function Cockpit({
     }
   }, [code, count]);
 
-  // Usage bars for the running account, from what the CLI prints on screen.
-  const usage = (() => {
-    const text = screen.lines.slice(-60).join("\n");
-    const rows: { label: string; value: number; text: string }[] = [];
-    const hours = text.match(/(\d+:\d\d)\/(\d+:\d\d)\s*hours remaining/i);
-    if (hours) {
-      const [h, m] = hours[1].split(":").map(Number);
-      const [H, M] = hours[2].split(":").map(Number);
-      const total = Math.max(1, H * 60 + M);
-      rows.push({
-        label,
-        value: (h * 60 + m) / total,
-        text: `${hours[1]} of ${hours[2]} hours left`,
-      });
-    }
-    const left = [...text.matchAll(/(\d+)%\s*left/gi)].pop();
-    if (left) {
-      const reset = text.match(/Resets in ([^\n]+)/i);
-      rows.push({
-        label,
-        value: Number(left[1]) / 100,
-        text: `${left[1]}% left${reset ? ` · resets in ${reset[1].split("\n")[0].trim()}` : ""}`,
-      });
-    }
-    return rows;
-  })();
+  // Live usage from the account files on this machine: 5-hour and weekly.
+  const [usageReport, setUsageReport] = useState<UsageReport | null>(null);
+  useEffect(() => {
+    let stopped = false;
+    const load = () => {
+      usageRead()
+        .then((report) => {
+          if (!stopped) setUsageReport(report);
+        })
+        .catch(() => {
+          /* not started inside the desktop app */
+        });
+    };
+    load();
+    const timer = setInterval(load, 60_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, []);
 
   // A teammate's team prompt reaches this agent only when the user opted in.
   useEffect(() => {
@@ -1032,19 +1033,53 @@ export default function Cockpit({
           </div>
           <div className="views">
             <div className="view" hidden={tab !== "chat"}>
-              {usage.length > 0 && (
-                <div className="usage-bars">
-                  {usage.map((row) => (
-                    <div className="usage-bar" key={row.text} title={row.text}>
-                      <span>{row.label}</span>
-                      <i>
-                        <b
-                          style={{
-                            width: Math.max(2, Math.min(100, Math.round(row.value * 100))) + "%",
-                          }}
-                        />
-                      </i>
-                      <em>{row.text}</em>
+              {usageReport && (
+                <div className="usage-rings" aria-label="Account usage">
+                  {usageReport.accounts.map((account) => (
+                    <div className="usage-ring-card" key={account.account}>
+                      <span className="usage-ring-name">
+                        {account.account}
+                        {account.state !== "live" && (
+                          <i className="usage-ring-state" title={account.note ?? account.state}>
+                            {account.state}
+                          </i>
+                        )}
+                      </span>
+                      <div className="usage-ring-row">
+                        {([
+                          ["5h", account.five_hour],
+                          ["week", account.weekly],
+                        ] as const).map(([key, slot]) => {
+                          const pct =
+                            typeof slot?.used === "number"
+                              ? Math.max(0, Math.min(100, slot.used))
+                              : null;
+                          const r = 14;
+                          const c = 2 * Math.PI * r;
+                          const dash = pct === null ? 0 : (pct / 100) * c;
+                          return (
+                            <div
+                              className="usage-ring"
+                              key={key}
+                              title={pct === null ? "No number from this account" : `${pct}% used`}
+                            >
+                              <svg viewBox="0 0 34 34" width="38" height="38" aria-hidden="true">
+                                <circle cx="17" cy="17" r={r} className="ring-track" />
+                                <circle
+                                  cx="17"
+                                  cy="17"
+                                  r={r}
+                                  className="ring-fill"
+                                  strokeDasharray={`${dash} ${c}`}
+                                  transform="rotate(-90 17 17)"
+                                />
+                              </svg>
+                              <b>{pct === null ? "–" : `${Math.round(pct)}%`}</b>
+                              <small>{key}</small>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   ))}
                 </div>
