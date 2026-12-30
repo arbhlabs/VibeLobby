@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { ArrowUp, Check, ListPlus, SquareTerminal } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import type { PresetId } from "../lib/profiles";
 import { agentInfo } from "../lib/agents";
 import { useDictation } from "../hooks/useDictation";
@@ -28,7 +29,10 @@ type Turn = {
   challengeId?: string;
   /** Set when this turn answers a team prompt; the reply posts when it ends. */
   teamNoteId?: string;
+  model?: string;
 };
+
+type OpenRouterReply = { model: string; text: string };
 
 const suggestions = [
   "Explain this repo's structure",
@@ -121,6 +125,7 @@ function TurnCard({
         <div className="msg-meta">
           <Icon />
           <strong>{agentLabel}</strong>
+          {turn.model && <span className="status-pill done">Model: {turn.model}</span>}
           {running ? (
             <span className="status-pill live">
               <i className="pulse-dot" />
@@ -199,7 +204,6 @@ export default function AgentChat({
   onPrefillUsed?: () => void;
   onTurnStart?: (challengeId: string) => void;
   onTurnEnd?: (turn: { challengeId?: string; teamNoteId?: string; reply: string }) => void;
-  /** Called with the newest agent line, so the room can show it live. */
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -212,6 +216,7 @@ export default function AgentChat({
   const nextId = useRef(1);
   const pendingNote = useRef<{ challengeId?: string; teamNoteId?: string } | null>(null);
   const reported = useRef(new Set<number>());
+  const ollamaAbort = useRef<AbortController | null>(null);
   const active = turns.length > 0 && turns[turns.length - 1].endedAt === null;
   const dictation = useDictation({
     onText: (text) => {
@@ -271,12 +276,69 @@ export default function AgentChat({
   function submit() {
     const text = draft.trim();
     if (!text) return;
-    if (!ready) {
-      notice("The shell is still starting — try again in a second.");
+    if (!ready && agentKey !== "ollama" && agentKey !== "openrouter") {
+      notice("The shell is still starting. Try again in a second.");
+      return;
+    }
+    const id = nextId.current++;
+    const startedAt = Date.now();
+    setTurns((prev) => [
+      ...prev,
+      { id, prompt: text, startedAt, endedAt: null, baseline: linesRef.current, lines: [] },
+    ]);
+    if (agentKey === "openrouter") {
+      setDraft("");
+      invoke<OpenRouterReply>("openrouter_turn", { prompt: text, model: "openrouter/free" })
+        .then((reply) => setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, lines: [reply.text], model: reply.model, endedAt: Date.now() } : turn)))
+        .catch((error: unknown) => {
+          setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, lines: [`OpenRouter error: ${String(error)}`], endedAt: Date.now() } : turn));
+          notice("Could not reach OpenRouter. Check OPENROUTER_API_KEY.");
+        });
+      return;
+    }
+    if (agentKey === "ollama") {
+      ollamaAbort.current?.abort();
+      const controller = new AbortController();
+      ollamaAbort.current = controller;
+      setDraft("");
+      fetch("http://127.0.0.1:11434/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: "qwen2.5-coder:0.5b", messages: [{ role: "user", content: text }], stream: true }),
+        signal: controller.signal,
+      }).then(async (response) => {
+        if (!response.ok || !response.body) throw new Error(`Ollama HTTP ${response.status}`);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let model = "";
+        let answer = "";
+        const append = () => setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, lines: [answer], model: model || undefined } : turn));
+        while (true) {
+          const part = await reader.read();
+          buffer += decoder.decode(part.value || new Uint8Array(), { stream: !part.done });
+          const rows = buffer.split("\n");
+          buffer = rows.pop() || "";
+          for (const row of rows) {
+            if (!row.trim()) continue;
+            const data = JSON.parse(row) as { model?: string; message?: { content?: string } };
+            model ||= data.model || "";
+            answer += data.message?.content || "";
+            append();
+          }
+          if (part.done) break;
+        }
+        setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, lines: [answer || "(Ollama returned no text)"], model: model || "qwen2.5-coder:0.5b", endedAt: Date.now() } : turn));
+      }).catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, lines: [`Ollama error: ${String(error)}`], endedAt: Date.now() } : turn));
+        notice("Could not reach local Ollama.");
+      });
       return;
     }
     if (!onSend(text)) {
-      notice("Could not send to the agent shell. Open Raw Terminal to check it.");
+      setTurns((prev) => prev.filter((turn) => turn.id !== id));
+      notice("Not sent yet. Your agent is still taking in the last message, so try again in a moment.");
       return;
     }
     follow.current = true;
@@ -284,20 +346,7 @@ export default function AgentChat({
     const challengeId = note?.challengeId;
     const teamNoteId = note?.teamNoteId;
     pendingNote.current = null;
-    const id = nextId.current++;
-    setTurns((prev) => [
-      ...prev,
-      {
-        id,
-        prompt: text,
-        startedAt: Date.now(),
-        endedAt: null,
-        baseline: linesRef.current,
-        lines: [],
-        challengeId,
-        teamNoteId,
-      },
-    ]);
+    setTurns((prev) => prev.map((turn) => turn.id === id ? { ...turn, challengeId, teamNoteId } : turn));
     setDraft("");
     if (challengeId) onTurnStart?.(challengeId);
   }
@@ -319,7 +368,7 @@ export default function AgentChat({
   const now = Date.now();
 
   return (
-    <section className="chat">
+    <section className={!solo && !turns.length ? "chat chat-inline" : "chat"}>
       <div
         className="chat-feed"
         ref={feed}
@@ -335,14 +384,14 @@ export default function AgentChat({
                 <Icon />
               </span>
               <div>
-                <h2>{agentLabel} is ready</h2>
+                <h2>Ask {agentLabel}</h2>
                 <p>
                   Ask your agent to explore or edit <code className="mono">{root || "your repo"}</code>.
                 </p>
               </div>
             </div>
             <div className="chips">
-              <span className="chips-label">Try</span>
+              <span className="chips-label" title="Click one to put it in the message box. Nothing runs until you send it.">Suggestions</span>
               {suggestions.map((s) => (
                 <button
                   key={s}
@@ -395,7 +444,7 @@ export default function AgentChat({
             ref={area}
             rows={1}
             aria-label={`Prompt ${agentLabel}`}
-            placeholder={`Ask ${agentLabel} to build…`}
+            placeholder={solo ? `Ask ${agentLabel} to build…` : `Ask only ${agentLabel}…`}
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={onKeyDown}
@@ -425,7 +474,7 @@ export default function AgentChat({
           <button
             type="button"
             className="ctx-btn"
-            title="Inject Context — adds the Co-op Brain notes and a reminder about teammates' files to your prompt before you send it."
+            title="Inject Context adds the Co-op Brain notes and a reminder about teammates' files to your prompt before you send it."
             onClick={injectContext}
           >
             <ListPlus />

@@ -23,6 +23,7 @@ export const startWatching = (root: string) => invoke<void>("start_watching", { 
 export const stopWatching = () => invoke<void>("stop_watching");
 
 export interface UsageWindow {
+  minutes?: number | null;
   used: number | null;
   resets_at: number | null;
 }

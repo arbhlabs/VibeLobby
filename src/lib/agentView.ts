@@ -137,3 +137,19 @@ export function formatDuration(ms: number) {
 }
 
 export const CHROME_FILTER = chromePattern;
+
+// Export labels only. Terminal rows can contain credentials, paths or prompts.
+export function sharedActivity(lines: string[]): string | null {
+  for (const raw of lines.slice(-10).reverse()) {
+    const line = raw.trim();
+    if (/^(?:[│>❯›]\s*)?(?:Would you like to run the following command\?|Do you want to (?:allow|proceed\?|make this edit)|Allow Claude to |Would you like to make the following edits\?)/i.test(line))
+      return "Needs permission";
+    const tool = toolStart.exec(line)?.[1];
+    if (!tool) continue;
+    if (/^(Read|View|LS)$/.test(tool)) return "Reading files";
+    if (/^(Glob|Grep|Search|WebSearch)$/.test(tool)) return "Searching";
+    if (/^(Edit|MultiEdit|Write|Create|apply_patch)$/.test(tool)) return "Editing files";
+    if (/^(Bash|Run|Exec|Shell)$/.test(tool)) return "Running a command";
+  }
+  return null;
+}

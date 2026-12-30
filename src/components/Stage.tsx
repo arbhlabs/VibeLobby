@@ -35,17 +35,8 @@ export function RoomChat({
   useEffect(() => {
     const el = feed.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
-  }, [count, notes]);
-  // People and agents in one stream, oldest first.
-  const merged = [
-    ...log.slice(-500).map((line, i) => ({
-      t: new Date(line.time).getTime() || 0,
-      key: "e" + i,
-      line,
-      note: null as AgentNote | null,
-    })),
-    ...notes.slice(-100).map((note) => ({ t: note.createdAt, key: "n" + note.id, line: null, note })),
-  ].sort((a, b) => a.t - b.t);
+  }, [count]);
+  const messages = log.slice(-500).filter(line => !line.action);
   async function download() {
     try {
       const file = await save({
@@ -55,7 +46,7 @@ export function RoomChat({
       if (file) {
         await writeTextFile(
           file,
-          JSON.stringify({ room: code, events: log }, null, 2),
+          JSON.stringify({ room: code, events: log, agentNotes: notes }, null, 2),
         );
         notice("Session log saved.");
       }
@@ -89,43 +80,21 @@ export function RoomChat({
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {!count && !notes.length && (
+        {!messages.length && (
           <div className="feed-empty">
             <p>
               {online
-                ? "No room activity yet. Say hi to your teammate below — your agent is on the left."
+                ? "Chat with teammates here. Use Team activity for agent tasks."
                 : "Waiting for the relay…"}
             </p>
           </div>
         )}
-        {merged.map((row) =>
-          row.note ? (
-            <div className={"event agent-note " + row.note.kind} key={row.key}>
-              <time className="mono">{new Date(row.t).toLocaleTimeString("en-GB")}</time>
-              <div>
-                <strong>{row.note.owner}'s agent</strong>
-                {row.note.kind === "thought"
-                  ? " update: "
-                  : row.note.kind === "prompt"
-                    ? " got a task: "
-                    : " replied: "}
-                <span className={row.note.kind === "thought" ? "mono" : ""}>{row.note.text}</span>
-              </div>
-            </div>
-          ) : (
-            <div
-              className={"event" + (row.line!.action === "" ? " chat-line" : "")}
-              key={row.key}
-            >
-              <time className="mono">{new Date(row.t).toLocaleTimeString("en-GB")}</time>
-              <div>
-                <strong>{row.line!.player}</strong>
-                {row.line!.action ? " " + row.line!.action + " " : ": "}
-                <span className={row.line!.action === "edited" ? "mono" : ""}>{row.line!.text}</span>
-              </div>
-            </div>
-          ),
-        )}
+        {messages.map((line, i) => (
+          <div className="event chat-line" key={line.time + i}>
+            <time className="mono">{new Date(line.time).toLocaleTimeString("en-GB")}</time>
+            <div><strong>{line.player}</strong> <span>{line.text}</span></div>
+          </div>
+        ))}
       </div>
       <form
         className="row p-3"

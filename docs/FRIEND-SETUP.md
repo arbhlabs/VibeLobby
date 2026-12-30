@@ -12,8 +12,8 @@ You are helping me join Aaron's VibeLobby room on this Mac. Do only what is list
 
 STEP 1 - Install VibeLobby (no build, no relay deploy)
 - Run: uname -m   (installing the universal build works on Intel and Apple Silicon)
-- Download: curl -L -o ~/Downloads/VibeLobby_0.4.0_universal.dmg https://github.com/arbhlabs/VibeLobby/releases/download/v0.4.0/VibeLobby_0.4.0_universal.dmg
-- Mount: hdiutil attach ~/Downloads/VibeLobby_0.4.0_universal.dmg
+- Download: curl -L -o ~/Downloads/VibeLobby_0.5.0_universal.dmg https://github.com/arbhlabs/VibeLobby/releases/download/v0.5.0/VibeLobby_0.5.0_universal.dmg
+- Mount: hdiutil attach ~/Downloads/VibeLobby_0.5.0_universal.dmg
 - Find the volume: ls /Volumes
 - Copy: cp -R "/Volumes/VibeLobby/VibeLobby.app" /Applications/   (use the real volume name from ls /Volumes)
 - Unmount: hdiutil detach "/Volumes/VibeLobby"

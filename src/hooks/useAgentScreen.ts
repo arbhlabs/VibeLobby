@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Terminal } from "@xterm/xterm";
 import { busyMarker, sameLines } from "../lib/agentView";
+import { waitingForChoice, type CliState } from "../lib/promptTyper";
 
 function readScreen(terminal: Terminal): string[] {
   const buffer = terminal.buffer.active;
@@ -23,6 +24,8 @@ function readScreen(terminal: Terminal): string[] {
 export function useAgentScreen() {
   const terminal = useRef<Terminal | null>(null);
   const lastOutput = useRef(0);
+  // Set once the agent has announced itself, so its absence later means it quit.
+  const announced = useRef(false);
   const [state, setState] = useState<{ lines: string[]; busy: boolean }>({
     lines: [],
     busy: false,
@@ -32,6 +35,7 @@ export function useAgentScreen() {
     const mirror = new Terminal({ cols: 120, rows: 40, scrollback: 600 });
     terminal.current = mirror;
     const timer = setInterval(() => {
+      if (mirror.modes.bracketedPasteMode || mirror.buffer.active.type === "alternate") announced.current = true;
       const lines = readScreen(mirror);
       const busy = Date.now() - lastOutput.current < 1800 || busyMarker(lines);
       setState((prev) =>
@@ -52,10 +56,22 @@ export function useAgentScreen() {
 
   const reset = useCallback(() => {
     lastOutput.current = 0;
+    announced.current = false;
     terminal.current?.reset();
     setState({ lines: [], busy: false });
   }, []);
 
+  /** Read straight from the terminal, so it is never behind the last snapshot. */
+  const cli = useCallback((): CliState => {
+    const mirror = terminal.current;
+    if (!mirror) return { marksPaste: false, fullScreen: false, asking: false };
+    return {
+      marksPaste: mirror.modes.bracketedPasteMode,
+      fullScreen: mirror.buffer.active.type === "alternate",
+      asking: waitingForChoice(readScreen(mirror)),
+    };
+  }, []);
+
   const lastOutputRef: MutableRefObject<number> = lastOutput;
-  return { lines: state.lines, busy: state.busy, feed, reset, lastOutput: lastOutputRef };
+  return { lines: state.lines, busy: state.busy, feed, reset, cli, announced, lastOutput: lastOutputRef };
 }

@@ -6,7 +6,7 @@ import {
   Hexagon,
   Orbit,
   Rocket,
-  Sparkles,
+  Shell,
   Terminal,
   type LucideIcon,
 } from "lucide-react";
@@ -31,10 +31,11 @@ const iconByPreset: Record<PresetId, LucideIcon> = {
   codex: Hexagon,
   opencode: Box,
   ollama: Bot,
+  openrouter: Bot,
   opendevin: Rocket,
   copilot: GitBranch,
   antigravity: Orbit,
-  freebuff: Sparkles,
+  freebuff: Shell,
   custom: Terminal,
 };
 

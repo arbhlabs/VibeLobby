@@ -13,7 +13,7 @@ export function MicButton({ dictation: d }: { dictation: Dictation }) {
       ? d.note || "Local voice is working…"
       : d.status === "error"
         ? (d.error || "Voice failed") + " Click to try again."
-        : "Dictate with a local AI voice model — free, no account, audio stays on this computer";
+        : "Dictate with a local AI voice model. Free, no account, and audio stays on this computer";
   return (
     <button
       type="button"

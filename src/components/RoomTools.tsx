@@ -43,7 +43,7 @@ export function Battle({
       disabled={!online}
       className="row battle"
       aria-label="Build Battle Timer"
-      title="Build Battle Timer — start a countdown and race your friend (or their agent) to finish the task before time runs out. Everyone in the room sees the same clock."
+      title="Build Battle Timer: start a countdown and race your friend (or their agent) to finish the task before time runs out. Everyone in the room sees the same clock."
     >
       <Timer />
       <select
@@ -133,7 +133,7 @@ export function Push({
   }
   return (
     <>
-      <button disabled={busy} className="primary" onClick={review}>
+      <button disabled={busy} onClick={review}>
         <GitBranch />
         Push Branch
       </button>

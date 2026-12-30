@@ -1,6 +1,6 @@
 [package]
 name = "vibelobby"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 
 [lib]
@@ -21,6 +21,7 @@ tempfile = "3"
 which = "8"
 dunce = "1"
 serde_json = "1"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [profile.dev]
 debug = 0

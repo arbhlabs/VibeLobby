@@ -97,7 +97,7 @@ export default function AgentSwitcher({
                 >
                   <Icon />
                   <span>
-                    <strong>Preset default</strong>
+                    <strong>Your normal sign-in</strong>
                     <small>{group.preset.command || "No saved account yet"}</small>
                   </span>
                 </button>
@@ -137,8 +137,7 @@ export default function AgentSwitcher({
             Add account
           </button>
           <p className="menu-note">
-            Switching restarts the terminal with that account's command and config folder, and
-            clears the chat view.
+            Switching starts a new terminal signed in to that account and clears the chat view.
           </p>
         </div>
       )}

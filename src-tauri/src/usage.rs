@@ -10,6 +10,7 @@ use std::{
 #[derive(Serialize)]
 pub(crate) struct Window {
     pub used: Option<f64>,
+    pub minutes: Option<u64>,
     pub resets_at: Option<i64>,
 }
 
@@ -47,7 +48,7 @@ fn window_of(value: &Value, names: &[&str]) -> Option<Window> {
     for name in names {
         let Some(found) = value.get(*name) else { continue };
         if let Some(used) = found.as_f64() {
-            return Some(Window { used: Some(used), resets_at: None });
+            return Some(Window { minutes: None, used: Some(used), resets_at: None });
         }
         if found.is_object() {
             let used = ["utilization", "used_percent", "percent", "used"]
@@ -57,16 +58,37 @@ fn window_of(value: &Value, names: &[&str]) -> Option<Window> {
                 .iter()
                 .find_map(|key| found.get(*key).and_then(Value::as_i64));
             if used.is_some() || resets.is_some() {
-                return Some(Window { used, resets_at: resets });
+                return Some(Window { minutes: None, used, resets_at: resets });
             }
         }
     }
     None
 }
 
+fn home() -> PathBuf {
+    env::var("USERPROFILE").or_else(|_| env::var("HOME")).map(PathBuf::from).unwrap_or_default()
+}
+
+/// The main Codex login, then every signed-in `.codex-<name>` folder next to it.
+pub(crate) fn codex_homes(home: &Path) -> Vec<(String, PathBuf)> {
+    let mut extra: Vec<(String, PathBuf)> = fs::read_dir(home)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().strip_prefix(".codex-")?.to_string();
+            let path = entry.path();
+            path.join("auth.json").is_file().then(|| (format!("Codex · {name}"), path))
+        })
+        .collect();
+    extra.sort();
+    extra.insert(0, ("Codex".into(), home.join(".codex")));
+    extra
+}
+
 fn claude() -> Account {
     let file = env::var("CLAUDE_USAGE_FILE").map(PathBuf::from).unwrap_or_else(|_| {
-        PathBuf::from(r"C:\Users\Aaron\Tools\arbh_live\out\claude-usage.json")
+        home().join("Tools/arbh_live/out/claude-usage.json")
     });
     let text = match fs::read_to_string(&file) {
         Ok(text) => text,
@@ -113,85 +135,115 @@ fn claude() -> Account {
     }
 }
 
-fn newest_rollout() -> Option<PathBuf> {
-    let home = env::var("USERPROFILE").map(PathBuf::from).ok()?;
-    let mut best: Option<(i64, PathBuf)> = None;
-    for root in [home.join(".codex").join("sessions"), home.join(".codex").join("archived_sessions")] {
-        let mut stack = vec![root];
-        while let Some(dir) = stack.pop() {
-            let Ok(entries) = fs::read_dir(&dir) else { continue };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    if stack.len() < 4000 {
-                        stack.push(path);
-                    }
-                    continue;
-                }
-                if path.extension().and_then(|e| e.to_str()) != Some("jsonl") {
-                    continue;
-                }
-                if let Some(ms) = modified_ms(&path) {
-                    if best.as_ref().map(|(old, _)| ms > *old).unwrap_or(true) {
-                        best = Some((ms, path));
-                    }
-                }
-            }
+fn codex_binary() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Ok(path) = which::which("codex.exe") {
+            return Some(path);
         }
+        let npm = which::which("codex.cmd").ok()?;
+        let root = npm.parent()?.join("node_modules/@openai/codex/node_modules/@openai");
+        let path = root.join("codex-win32-x64/vendor/x86_64-pc-windows-msvc/bin/codex.exe");
+        path.is_file().then_some(path)
     }
-    best.map(|(_, path)| path)
+    #[cfg(not(windows))]
+    which::which("codex").ok()
 }
 
-fn codex() -> Account {
-    let Some(file) = newest_rollout() else {
-        return Account {
-            account: "Codex".into(),
-            state: "missing".into(),
-            age_minutes: None,
-            note: Some("No session log on this machine.".into()),
-            five_hour: None,
-            weekly: None,
-        };
-    };
-    let text = fs::read_to_string(&file).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().rev().take(400).collect();
-    let mut limits: Option<Value> = None;
-    for line in lines {
-        if !line.contains("rate_limits") {
-            continue;
-        }
-        let Ok(row) = serde_json::from_str::<Value>(line) else { continue };
-        for pointer in ["/payload/rate_limits", "/rate_limits", "/payload/info/rate_limits"] {
-            if let Some(found) = row.pointer(pointer) {
-                if found.is_object() {
-                    limits = Some(found.clone());
-                    break;
+fn read_limits(home: &Path) -> Option<Value> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+    if !home.is_dir() {
+        return None;
+    }
+    let mut command = Command::new(codex_binary()?);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.arg("app-server").env("CODEX_HOME", home)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let input = child.stdin.take();
+    let output = child.stdout.take();
+    std::thread::spawn(move || {
+        let (Some(mut input), Some(output)) = (input, output) else { return };
+        let init = concat!(r#"{"id":1,"method":"initialize","params":{"clientInfo":{"name":"vibelobby","version":""#, env!("CARGO_PKG_VERSION"), r#""}}}"#);
+        let request = r#"{"id":2,"method":"account/rateLimits/read","params":{}}"#;
+        if writeln!(input, "{init}").is_err() { return; }
+        for line in BufReader::new(output).lines().map_while(Result::ok) {
+            let Ok(row) = serde_json::from_str::<Value>(&line) else { continue };
+            match row["id"].as_u64() {
+                Some(1) => if writeln!(input, "{request}").is_err() { return; },
+                Some(2) => {
+                    let _ = tx.send(row["result"]["rateLimits"].clone());
+                    return;
                 }
+                _ => {}
             }
         }
-        if limits.is_some() {
-            break;
-        }
-    }
-    let age = modified_ms(&file).map(|ms| (now_ms() - ms) / 60_000);
-    let Some(limits) = limits else {
-        return Account {
-            account: "Codex".into(),
-            state: "no numbers".into(),
-            age_minutes: age,
-            note: Some("This Codex version does not record rate limits.".into()),
-            five_hour: None,
-            weekly: None,
-        };
+    });
+    let result = rx.recv_timeout(Duration::from_secs(8)).ok();
+    let _ = child.kill();
+    let _ = child.wait();
+    result.filter(Value::is_object)
+}
+
+fn codex_account(label: &str, home: &Path) -> Account {
+    let Some(limits) = read_limits(home) else {
+        return provider(label, "unavailable", "No current account response");
+    };
+    let slot = |key: &str| -> Option<Window> {
+        let value = &limits[key];
+        Some(Window {
+            used: Some(value["usedPercent"].as_f64()?),
+            resets_at: value["resetsAt"].as_i64(),
+            minutes: Some(value["windowDurationMins"].as_u64()?),
+        })
     };
     Account {
-        account: "Codex".into(),
-        state: if age.map(|m| m > 60).unwrap_or(true) { "stale".into() } else { "live".into() },
-        age_minutes: age,
-        note: None,
-        five_hour: window_of(&limits, &["primary", "five_hour"]),
-        weekly: window_of(&limits, &["secondary", "weekly"]),
+        account: label.into(),
+        state: "live".into(),
+        age_minutes: Some(0),
+        note: Some("Usage reported by Codex".into()),
+        five_hour: slot("primary"),
+        weekly: slot("secondary"),
     }
+}
+
+fn provider(account: &str, state: &str, note: &str) -> Account {
+    Account {
+        account: account.into(),
+        state: state.into(),
+        age_minutes: None,
+        note: Some(note.into()),
+        five_hour: None,
+        weekly: None,
+    }
+}
+
+fn provider_accounts() -> Vec<Account> {
+    let ollama = reqwest::blocking::Client::new()
+        .get("http://127.0.0.1:11434/api/tags")
+        .timeout(std::time::Duration::from_secs(2))
+        .send()
+        .map(|response| response.status().is_success())
+        .unwrap_or(false);
+    let openrouter = env::var("OPENROUTER_API_KEY")
+        .map(|key| !key.trim().is_empty())
+        .unwrap_or(false);
+    vec![
+        provider("Ollama · local", if ollama { "local" } else { "offline" },
+            if ollama { "127.0.0.1:11434 is responding; quota is not exposed." } else { "Ollama is not responding on 127.0.0.1:11434." }),
+        provider("OpenRouter Free", if openrouter { "key configured" } else { "missing key" },
+            if openrouter { "API key is configured in process memory; quota is not exposed." } else { "OPENROUTER_API_KEY is not set in this app process." }),
+        provider("Freebuff", if which::which("freebuff").is_ok() { "CLI installed" } else { "unknown" },
+            "Local session unverified; Freebuff quota is not exposed by a local source."),
+        provider("OpenCode", if which::which("opencode").is_ok() { "CLI installed" } else { "unknown" },
+            "Local session unverified; OpenCode quota is not exposed by a local source."),
+    ]
 }
 
 #[tauri::command]
@@ -199,7 +251,12 @@ pub(crate) async fn usage_read() -> Reply<Usage> {
     crate::blocking(move || {
         Ok(Usage {
             checked_at: now_ms() as u64,
-            accounts: vec![claude(), codex()],
+            accounts: {
+                let mut accounts = vec![claude()];
+                accounts.extend(codex_homes(&home()).iter().map(|(label, path)| codex_account(label, path)));
+                accounts.extend(provider_accounts());
+                accounts
+            },
         })
     })
     .await

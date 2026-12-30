@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { agents } from "../src/types/protocol.ts";
 import {
+  agentChoice,
   buildEnvPrefix,
   buildLaunchLine,
   cloneProfile,
@@ -67,10 +68,10 @@ test("nextLabel skips labels that are already taken", () => {
 
 test("PowerShell launch line sets env for this shell only, then runs the command", () => {
   const line = buildLaunchLine(
-    { command: "codex", env: { CODEX_HOME: "C:\\Users\\Aaron\\.codex-2" } },
+    { command: "codex", env: { CODEX_HOME: "C:\\Users\\sam\\.codex-2" } },
     "win32",
   );
-  assert.equal(line, "$env:CODEX_HOME='C:\\Users\\Aaron\\.codex-2'; codex");
+  assert.equal(line, "$env:CODEX_HOME='C:\\Users\\sam\\.codex-2'; codex");
 });
 
 test("PowerShell expands %USERPROFILE% and escapes single quotes", () => {
@@ -89,10 +90,10 @@ test("PowerShell expands %USERPROFILE% and escapes single quotes", () => {
 
 test("POSIX launch line uses an inline prefix and expands ~ to $HOME", () => {
   const path = buildLaunchLine(
-    { command: "claude", env: { CLAUDE_CONFIG_DIR: "/Users/aaron/.claude-2" } },
+    { command: "claude", env: { CLAUDE_CONFIG_DIR: "/Users/sam/.claude-2" } },
     "posix",
   );
-  assert.equal(path, "CLAUDE_CONFIG_DIR='/Users/aaron/.claude-2' claude");
+  assert.equal(path, "CLAUDE_CONFIG_DIR='/Users/sam/.claude-2' claude");
 
   const home = buildLaunchLine(
     { command: "claude", env: { CLAUDE_CONFIG_DIR: "/tmp/~/x" } },
@@ -189,4 +190,20 @@ test("suggestEnv and relayAgent handle the extended presets", () => {
   assert.equal(freebuff.command, "freebuff");
   assert.equal(freebuff.label, "Freebuff — Personal");
   assert.deepEqual(freebuff.env, { FREEBUFF_CONFIG_DIR: "%USERPROFILE%\\.config\\manicode" });
+});
+
+test("picking Claude Code without an account leaves nothing of the old agent behind", () => {
+  const before = { root: "C:\\kiln", agent: "ollama", preset: "ollama", profileId: "", profile: null };
+  assert.deepEqual({ ...before, ...agentChoice(null, "claude") }, {
+    root: "C:\\kiln", agent: "claude", preset: "claude", profileId: "", profile: null,
+  });
+});
+
+test("an account decides the agent, whatever preset was asked for", () => {
+  const account = newProfile("codex", [], "win32");
+  const choice = agentChoice(account, "ollama");
+  assert.equal(choice.agent, "codex");
+  assert.equal(choice.preset, "codex");
+  assert.equal(choice.profileId, account.id);
+  assert.equal(choice.profile, account);
 });

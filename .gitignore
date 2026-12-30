@@ -22,3 +22,8 @@ vibelobby-qa-*.mjs
 
 # Bundled ONNX runtime for local voice (copied from node_modules at build)
 public/ort/
+
+# Local backups and hidden-test screenshots
+backup/
+hidden-test-*.png
+*.bak-*

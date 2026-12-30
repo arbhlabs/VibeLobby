@@ -18,7 +18,7 @@ export async function openTerminal(
     fontSize: 13,
     cursorBlink: true,
     scrollback: 5000,
-    theme: { background: "#09090b", foreground: "#e4e4e7", cursor: "#10b981" },
+    theme: { background: "#0b0a0a", foreground: "#e6e0d8", cursor: "#f08a2c" },
   });
   const fit = new FitAddon();
   terminal.loadAddon(fit);

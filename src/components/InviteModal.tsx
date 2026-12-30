@@ -167,6 +167,7 @@ export default function InviteModal({
                 aria-pressed={mode === "join"}
                 onClick={() => {
                   setMode("join");
+                  setCode("");
                   fail("");
                 }}
               >

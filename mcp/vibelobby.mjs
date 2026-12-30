@@ -5,16 +5,19 @@
 // Model Context Protocol calls on stdin/stdout. No dependencies: Node 22+ has
 // a global WebSocket.
 //
-//   VIBELOBBY_ROOM=VIBE-EBE102 node mcp/vibelobby.mjs
+//   VIBELOBBY_ROOM=VIBE-ABC123 node mcp/vibelobby.mjs
 //
 // Environment:
 //   VIBELOBBY_RELAY  wss://vibelobby-relay.steep-thunder-6d3a.workers.dev
-//   VIBELOBBY_ROOM   room code, for example VIBE-EBE102
+//   VIBELOBBY_ROOM   room code, for example VIBE-ABC123
 //   VIBELOBBY_NAME   name other people see, default "MCP agent"
+//   VIBELOBBY_AUTO=1 answer room prompts with the free chain (FreeLLMAPI -> Ollama)
+//   VIBELOBBY_AUTO_ALL=0 only answer prompts that mention free/local/swag/ollama (default: answer every prompt)
 
 import { createInterface } from "node:readline";
 import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { askFree, providersStatus, FREE_SYSTEM_PROMPT } from "./free-chain.mjs";
 
 const RELAY = process.env.VIBELOBBY_RELAY || "wss://vibelobby-relay.steep-thunder-6d3a.workers.dev";
 const ROOM = (process.env.VIBELOBBY_ROOM || "").trim().toUpperCase();
@@ -69,6 +72,7 @@ function connect() {
         events = (state.agentFeed ?? []).map(note => ({
           type: "agent_note", timestamp: note.createdAt, note,
         }));
+        auto.startedAt = Date.now();
         log("joined", ROOM, "as", NAME);
         resolve();
         return;
@@ -85,6 +89,7 @@ function connect() {
         state.players = state.players.filter((p) => p.id !== msg.playerId);
       } else if (msg.type === "agent_note") {
         state.agentFeed = [...state.agentFeed.filter((n) => n.id !== msg.note.id), msg.note].slice(-100);
+        if (AUTO_ON) enqueueAuto(msg.note);
       } else if (msg.type === "challenge_add") {
         state.challenges = [...state.challenges.filter((c) => c.id !== msg.challenge.id), msg.challenge].slice(-200);
       } else if (msg.type === "challenge_answer") {
@@ -103,6 +108,100 @@ function connect() {
 }
 
 const noteId = () => "mcp_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+// Free auto-responder ("auto swag"): answers room prompts with FreeLLMAPI -> Ollama.
+// Opt in with VIBELOBBY_AUTO=1, or run `node mcp/vibelobby.mjs --auto` as a daemon.
+const AUTO_ON = process.env.VIBELOBBY_AUTO === "1" || process.argv.includes("--auto");
+// Answer every room prompt by default; VIBELOBBY_AUTO_ALL=0 restricts it to
+// prompts whose text or author mentions free/local/ollama/swag/cheap/qwen.
+const AUTO_ALL = process.env.VIBELOBBY_AUTO_ALL !== "0";
+const AUTO_WANT = /free|ollama|freellm|local|swag|cheap|qwen|no.?quota/i;
+const auto = {
+  on: AUTO_ON,
+  startedAt: Date.now(),
+  running: false,
+  handled: [],
+  queue: [],
+  count: 0,
+  lastError: null,
+  last: null,
+};
+
+function autoEligible(note) {
+  if (!AUTO_ON || !note || note.kind !== "prompt") return false;
+  if (note.from === ME) return false;
+  if (auto.handled.includes(note.id)) return false;
+  if ((note.createdAt || 0) < auto.startedAt - 3000) return false;
+  if (AUTO_ALL) return true;
+  return AUTO_WANT.test(note.text || "") || AUTO_WANT.test(note.owner || "");
+}
+
+function roomContext(limit = 12) {
+  const rows = [];
+  for (const e of events.slice(-limit * 3)) {
+    if (e.type === "agent_note" && e.note) {
+      rows.push(`${e.note.owner || "agent"} [${e.note.kind}]: ${String(e.note.text || "").slice(0, 400)}`);
+    } else if (e.type === "chat" && e.text) {
+      rows.push(`${e.player?.name || e.owner || "chat"}: ${String(e.text).slice(0, 300)}`);
+    }
+    if (rows.length >= limit) break;
+  }
+  return rows.join("\n");
+}
+
+function postNote(text, kind, owner) {
+  return send({
+    type: "agent_note",
+    note: {
+      id: noteId(),
+      from: ME,
+      owner: String(owner || NAME).slice(0, 64),
+      kind,
+      text: String(text || "").trim().slice(0, 2000),
+      createdAt: Date.now(),
+    },
+  });
+}
+
+function enqueueAuto(note) {
+  if (!autoEligible(note)) return;
+  auto.handled.push(note.id);
+  if (auto.handled.length > 500) auto.handled = auto.handled.slice(-500);
+  auto.queue.push(note);
+  void drainAuto();
+}
+
+async function drainAuto() {
+  if (auto.running) return;
+  auto.running = true;
+  while (auto.queue.length) {
+    const note = auto.queue.shift();
+    const task = String(note.text || "").trim();
+    try {
+      log("auto task from", note.owner, ":", task.slice(0, 80));
+      postNote(`On it: ${task.slice(0, 160)}`, "thought", "Free lane");
+      const context = roomContext();
+      const messages = [
+        { role: "system", content: FREE_SYSTEM_PROMPT },
+        { role: "user", content: (context ? "Recent room:\n" + context + "\n\n" : "") + "Team task from " + (note.owner || "a teammate") + ":\n" + task },
+      ];
+      const result = await askFree(messages);
+      const label = (result.provider === "freellmapi" ? "FreeLLMAPI" : "Ollama") + " · " + result.model;
+      const routed = result.routedVia ? ` (via ${result.routedVia})` : "";
+      const body = (result.text || "").slice(0, 1900) + `\n\n— ${label}${routed}, free lane, no cloud quota`;
+      postNote(body, "reply", label);
+      auto.count += 1;
+      auto.last = { id: note.id, provider: result.provider, model: result.model, routedVia: result.routedVia, ms: result.tried };
+      auto.lastError = null;
+      log("auto reply via", label, "attempts", JSON.stringify(result.tried));
+    } catch (error) {
+      auto.lastError = String(error?.message || error).slice(0, 400);
+      log("auto task failed:", auto.lastError);
+      postNote(`Free lane could not answer: ${auto.lastError.slice(0, 300)}`, "reply", "Free lane");
+    }
+  }
+  auto.running = false;
+}
 
 const tools = [
   {
@@ -166,6 +265,28 @@ const tools = [
   {
     name: "usage",
     description: "Read Claude Code and Codex usage on this machine: 5-hour and weekly percent, live or stale.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "free_status",
+    description: "Check the free answer chain (FreeLLMAPI local router, then Ollama) and whether the auto-responder is on.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "ask_free",
+    description: "Ask a question through the free chain (FreeLLMAPI -> Ollama). No cloud quota. Optionally answer in the room as thought + reply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The question or task." },
+        post: { type: "boolean", description: "Also post thought + reply notes to the room." },
+      },
+      required: ["text"],
+    },
+  },
+  {
+    name: "auto_status",
+    description: "State of the free auto-responder: on, running, queued, handled count, last provider, last error.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
@@ -255,6 +376,28 @@ async function call(name, args = {}) {
       });
       return JSON.parse(out);
     }
+    case "free_status": {
+      const providers = await providersStatus();
+      return { auto: { on: auto.on, running: auto.running, queued: auto.queue.length, handled: auto.handled.length, count: auto.count, last: auto.last, lastError: auto.lastError }, ...providers };
+    }
+    case "ask_free": {
+      const text = String(args.text || "").trim().slice(0, 4000);
+      if (!text) throw new Error("text is required");
+      if (args.post) postNote(`Asking the free chain: ${text.slice(0, 160)}`, "thought", "Free lane");
+      const context = args.post ? roomContext() : "";
+      const messages = [
+        { role: "system", content: FREE_SYSTEM_PROMPT },
+        { role: "user", content: (context ? "Recent room:\n" + context + "\n\n" : "") + text },
+      ];
+      const result = await askFree(messages);
+      const label = (result.provider === "freellmapi" ? "FreeLLMAPI" : "Ollama") + " · " + result.model;
+      if (args.post) {
+        postNote((result.text || "").slice(0, 1900) + `\n\n— ${label}${result.routedVia ? " (via " + result.routedVia + ")" : ""}, free lane, no cloud quota`, "reply", label);
+      }
+      return { provider: result.provider, model: result.model, routedVia: result.routedVia, tried: result.tried, text: result.text };
+    }
+    case "auto_status":
+      return { on: auto.on, running: auto.running, queued: auto.queue.length, handled: auto.handled.length, count: auto.count, last: auto.last, lastError: auto.lastError, startedAt: new Date(auto.startedAt).toISOString() };
     default:
       throw new Error("unknown tool: " + name);
   }
@@ -268,44 +411,61 @@ function fail(id, message) {
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32000, message } }) + "\n");
 }
 
-const input = createInterface({ input: process.stdin });
-input.on("line", async (line) => {
-  const text = line.trim();
-  if (!text) return;
-  let request;
-  try {
-    request = JSON.parse(text);
-  } catch {
-    return;
-  }
-  const { id, method, params } = request;
-  try {
-    if (method === "initialize") {
-      reply(id, {
-        protocolVersion: "2024-11-05",
-        capabilities: { tools: {} },
-        serverInfo: { name: "vibelobby", version: "0.1.0" },
-      });
+const autoDaemon = process.argv.includes("--auto");
+
+if (autoDaemon) {
+  const keepAlive = async () => {
+    try {
+      await connect();
+    } catch (error) {
+      log("auto daemon connect failed:", String(error?.message || error).slice(0, 160));
+    }
+  };
+  setInterval(() => {
+    if (!online) void keepAlive();
+  }, 5000);
+  auto.on = true;
+  void keepAlive();
+} else {
+  const input = createInterface({ input: process.stdin });
+  input.on("line", async (line) => {
+    const text = line.trim();
+    if (!text) return;
+    let request;
+    try {
+      request = JSON.parse(text);
+    } catch {
       return;
     }
-    if (method === "notifications/initialized") return;
-    if (method === "tools/list") {
-      reply(id, { tools });
-      return;
+    const { id, method, params } = request;
+    try {
+      if (method === "initialize") {
+        reply(id, {
+          protocolVersion: "2024-11-05",
+          capabilities: { tools: {} },
+          serverInfo: { name: "vibelobby", version: "0.2.0" },
+        });
+        return;
+      }
+      if (method === "notifications/initialized") return;
+      if (method === "tools/list") {
+        reply(id, { tools });
+        return;
+      }
+      if (method === "tools/call") {
+        const result = await call(params?.name, params?.arguments);
+        reply(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] });
+        return;
+      }
+      if (id !== undefined) fail(id, "unknown method: " + method);
+    } catch (error) {
+      if (id !== undefined) fail(id, error.message || String(error));
     }
-    if (method === "tools/call") {
-      const result = await call(params?.name, params?.arguments);
-      reply(id, { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] });
-      return;
-    }
-    if (id !== undefined) fail(id, "unknown method: " + method);
-  } catch (error) {
-    if (id !== undefined) fail(id, error.message || String(error));
-  }
-});
+  });
+}
 
 process.on("SIGINT", () => {
   process.exit(0);
 });
 
-log("ready; room", ROOM || "(set VIBELOBBY_ROOM)");
+log("ready; room", ROOM || "(set VIBELOBBY_ROOM)", autoDaemon ? "(auto daemon)" : "");

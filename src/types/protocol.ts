@@ -2,10 +2,12 @@ import { z } from "zod";
 
 export const LOCK_TTL_MS = 30_000;
 export const MAX_FRAME_BYTES = 512 * 1024;
+/** How long the relay waits for a live old socket to answer a liveness probe. */
+export const PROBE_TIMEOUT_MS = 2_000;
 export const roomCode = z.string().regex(/^[A-Za-z0-9_-]{1,48}$/).transform(s => s.toUpperCase());
 const id = z.string().regex(/^[\w-]{1,64}$/);
 const status = z.enum(["active", "idle", "away", "done"]);
-export const agents = ["claude", "codex", "opencode", "ollama", "opendevin", "copilot", "antigravity", "freebuff", "custom"] as const;
+export const agents = ["claude", "codex", "opencode", "ollama", "openrouter", "opendevin", "copilot", "antigravity", "freebuff", "custom"] as const;
 export type Agent = typeof agents[number];
 const player = z.object({ id, name: z.string().trim().min(1).max(64), agent: z.enum(agents).optional(), status });
 const time = z.number().int().nonnegative();
@@ -48,7 +50,12 @@ export const clientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("challenge_resolve"), id: challengeId, resolved: z.boolean() }),
   z.object({ type: z.literal("team_prompt"), id: noteId, text: z.string().trim().min(1).max(2000) }),
   z.object({ type: z.literal("agent_note"), note: agentNote }),
+  // Liveness: a client pings, the relay answers pong. The relay probes an old
+  // socket that still holds the same player id; the client acknowledges it.
+  z.object({ type: z.literal("ping") }),
+  z.object({ type: z.literal("probe_ack"), nonce: z.string().regex(/^[a-z0-9]{1,32}$/) }),
 ]);
+const nonce = z.string().regex(/^[a-z0-9]{1,32}$/);
 
 const room = z.object({
   players: z.array(player),
@@ -61,6 +68,8 @@ const room = z.object({
 const event = clientMessage.and(z.object({ playerId: id, timestamp: time }));
 export const serverMessage = z.union([
   z.object({ type: z.literal("snapshot"), state: room, timestamp: time }),
+  z.object({ type: z.literal("pong"), timestamp: time }),
+  z.object({ type: z.literal("probe"), nonce, timestamp: time }),
   event,
 ]);
 
