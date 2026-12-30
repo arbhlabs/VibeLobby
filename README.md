@@ -14,7 +14,7 @@
 [![Download for Mac](https://img.shields.io/badge/Download%20for%20Mac-DMG-24292f?style=for-the-badge&logo=apple)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.5.0/VibeLobby_0.5.0_universal.dmg)
 [![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-EXE-0078d4?style=for-the-badge&logo=windows)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.5.0/VibeLobby_0.5.0_x64-setup.exe)
 
-- **Mac (Apple Silicon and Intel):** open the DMG and drag VibeLobby into Applications. The preview is not notarized, so on first launch use right-click → Open.
+- **Mac (Apple Silicon and Intel):** open the DMG and drag VibeLobby into Applications. The preview is not notarized, so macOS blocks the first launch. Allow it once in System Settings → Privacy & Security → Open Anyway. If macOS calls the app damaged, run `xattr -dr com.apple.quarantine /Applications/VibeLobby.app`.
 - **Windows (x64):** run the installer and follow the setup prompts.
 - **Linux:** in development. The stack is cross-platform; a Linux build is not shipped yet.
 
