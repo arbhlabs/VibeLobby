@@ -1,10 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import {
-  ArrowRight,
   Check,
   FolderOpen,
   GitFork,
-  Sparkles,
   SquareTerminal,
   Unplug,
   X,
@@ -320,25 +318,13 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
             </div>
             <p className="tagline">
               Your AI coding cockpit. Start solo in seconds with your own CLI. Invite a friend
-              when you are ready — no room required.
+              when you are ready.
             </p>
             <ul className="start-points">
-              <li>
-                <Sparkles />
-                Works solo first. Rooms are one click away.
-              </li>
-              <li>
-                <Sparkles />
-                Local voice dictation. Free, no account.
-              </li>
-              <li>
-                <Sparkles />
-                One shared brain for ideas, in your repo.
-              </li>
-              <li>
-                <Sparkles />
-                Open a GitHub repo. Teammates challenge code and ideas in one click.
-              </li>
+              <li>Works solo first. Rooms are one click away.</li>
+              <li>Local voice dictation. Free, no account.</li>
+              <li>One shared brain for ideas, in your repo.</li>
+              <li>Open a GitHub repo. Challenge each other in one click.</li>
             </ul>
           </div>
         </header>
@@ -350,8 +336,7 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
               <div>
                 <h2 id="step-agent">Pick your agent</h2>
                 <p>
-                  Runs the real CLI on this computer — your local skills, MCPs and logins keep
-                  working.
+                  Runs the real CLI on this computer. Your skills, MCPs and logins keep working.
                 </p>
               </div>
             </header>
@@ -536,7 +521,6 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
 
             <button className="primary lobby-go">
               Start coding
-              <ArrowRight />
             </button>
             <small className="start-note">
               Opens straight into your workspace. Add a teammate anytime with{" "}
@@ -546,9 +530,14 @@ export default function LobbyScreen({ enter }: { enter: (session: Session) => vo
 
           <footer className="lobby-foot">
             <div className="cli-row">
-              <span>CLI check</span>
+              <span>Git</span>
               <CliStatus tool="git" />
-              {tool && <CliStatus key={tool} tool={tool} />}
+              {tool && (
+                <>
+                  <span>{picked?.label ?? tool}</span>
+                  <CliStatus key={tool} tool={tool} />
+                </>
+              )}
             </div>
           </footer>
         </form>

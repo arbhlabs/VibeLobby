@@ -203,7 +203,7 @@ export default function Challenges({
           aria-label="New challenge"
           maxLength={2000}
           disabled={!online}
-          placeholder="Challenge an idea or the code — e.g. why would I use this instead of Slack?"
+          placeholder="Ask a question…"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />

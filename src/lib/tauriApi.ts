@@ -21,5 +21,24 @@ export const githubClone = (url: string, parent: string) =>
   invoke<string>("github_clone", { url, parent });
 export const startWatching = (root: string) => invoke<void>("start_watching", { root });
 export const stopWatching = () => invoke<void>("stop_watching");
+
+export interface UsageWindow {
+  minutes?: number | null;
+  used: number | null;
+  resets_at: number | null;
+}
+export interface UsageAccount {
+  account: string;
+  state: string;
+  age_minutes: number | null;
+  note: string | null;
+  five_hour: UsageWindow | null;
+  weekly: UsageWindow | null;
+}
+export interface UsageReport {
+  checked_at: number;
+  accounts: UsageAccount[];
+}
+export const usageRead = () => invoke<UsageReport>("usage_read");
 export const onFileTouched = (callback: (event: FileTouch) => void) =>
   listen<FileTouch>("file-touched", ({ payload }) => callback(payload));

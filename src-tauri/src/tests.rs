@@ -2,6 +2,28 @@ use crate::{check_cli, files::*, git::*, watcher::WatchState};
 use std::{fs, path::Path, process::Command, sync::mpsc, time::Duration};
 use tauri::async_runtime::block_on;
 
+#[cfg(windows)]
+#[test]
+fn windows_cmd_shim_runs_through_comspec() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shim = tmp.path().join("vibelobby-shim-test.cmd");
+    fs::write(&shim, "@echo off\r\necho shim-ok %1\r\n").unwrap();
+    let out = crate::team::cli_command(&shim, &["arg1", ""])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("shim-ok arg1"), "got: {text}");
+}
+
+#[cfg(windows)]
+#[test]
+fn finds_npm_cli_shims_on_windows() {
+    assert!(crate::team::find_cli("codex").is_some());
+    assert!(crate::team::find_cli("missing-vibelobby-cli-95274").is_none());
+}
+
 #[test]
 fn cli_and_workspace() {
     block_on(async {
@@ -243,4 +265,15 @@ fn pty_plugin_spawns_and_exits() {
         .deserialize::<u32>()
         .unwrap();
     assert_eq!(code, 17);
+}
+
+#[test]
+fn codex_homes_lists_the_main_login_and_signed_in_extras() {
+    let tmp = tempfile::tempdir().unwrap();
+    for name in [".codex", ".codex-work", ".codex-attachments"] {
+        fs::create_dir(tmp.path().join(name)).unwrap();
+    }
+    fs::write(tmp.path().join(".codex-work/auth.json"), "{}").unwrap();
+    let labels: Vec<_> = crate::usage::codex_homes(tmp.path()).into_iter().map(|(label, _)| label).collect();
+    assert_eq!(labels, ["Codex", "Codex · work"]);
 }

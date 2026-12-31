@@ -115,7 +115,7 @@ const TerminalPane = forwardRef<
         <Terminal />
         <span>{title}</span>
         <small className="term-note">
-          {hint ?? `The real ${agentLabel} CLI runs here — Agent Chat mirrors this session.`}
+          {hint ?? `The real ${agentLabel} CLI runs here. Agent Chat mirrors this session.`}
         </small>
         <div className="row ml-auto">
           {showLaunch && (

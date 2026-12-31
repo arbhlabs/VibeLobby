@@ -1,17 +1,46 @@
-import { lazy, Suspense, useCallback, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { useEffect, lazy, Suspense, useCallback, useState } from "react";
 import LobbyScreen, {
   loadPreferences,
   savePreferences,
   savedSession,
   type Session,
 } from "./components/LobbyScreen";
+import { loadRoom, saveRoom, validRoom } from "./lib/savedRoom";
 
 const Cockpit = lazy(() => import("./components/Cockpit"));
 
+/** A project always reopens in the room it was last connected to. */
+function withRoom(session: Session | null) {
+  const saved = session && loadRoom(session.root);
+  return {
+    session: session && saved ? { ...session, endpoint: saved.endpoint } : session,
+    room: saved?.code ?? "",
+  };
+}
+
 export default function App() {
   // Opening the app lands straight in the workspace when a project was saved.
-  const [session, setSession] = useState<Session | null>(() => savedSession());
-  const [room, setRoom] = useState("");
+  const [initial] = useState(() => withRoom(savedSession()));
+  const [session, setSession] = useState<Session | null>(initial.session);
+  const [room, setRoom] = useState(initial.room);
+
+  useEffect(() => {
+    if (session && room) saveRoom(session.root, room, session.endpoint);
+  }, [session?.root, session?.endpoint, room]);
+
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    invoke<[string, string] | null>("launch_room", { root: session.root }).then(result => {
+      if (cancelled || !result) return;
+      const [code, endpoint] = result;
+      if (!validRoom(code, endpoint)) return;
+      setSession(current => current && { ...current, endpoint });
+      setRoom(code);
+    }).catch(() => { /* Browser preview opens solo. */ });
+    return () => { cancelled = true; };
+  }, []);
 
   const update = useCallback((patch: Partial<Session>) => {
     setSession((current) => {
@@ -41,8 +70,9 @@ export default function App() {
     return (
       <LobbyScreen
         enter={(next) => {
-          setRoom("");
-          setSession(next);
+          const opened = withRoom(next);
+          setRoom(opened.room);
+          setSession(opened.session);
         }}
       />
     );

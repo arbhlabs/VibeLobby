@@ -9,13 +9,36 @@ use std::{
 const BUS: &str = ".agent-bus.md";
 const TEMP: &str = ".vibelobby-bus-";
 
+const NOISE_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "dist",
+    "build",
+    "target",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".next",
+    ".idea",
+    ".tox",
+    ".turbo",
+];
+
+const NOISE_EXT: &[&str] = &[".pyc", ".pyo", ".log", ".swp", ".tmp"];
+
 pub(crate) fn ignored(path: &Path) -> bool {
+    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+        let lower = name.to_ascii_lowercase();
+        if lower == ".ds_store" || NOISE_EXT.iter().any(|x| lower.ends_with(x)) {
+            return true;
+        }
+    }
     path.iter().any(|part| {
         let name = part.to_string_lossy();
-        [".git", "node_modules", "dist", "target"]
-            .iter()
-            .any(|x| name.eq_ignore_ascii_case(x))
-            || name.starts_with(TEMP)
+        NOISE_DIRS.iter().any(|x| name.eq_ignore_ascii_case(x)) || name.starts_with(TEMP)
     })
 }
 

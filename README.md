@@ -2,19 +2,19 @@
 
 **The co-op cockpit for AI coding.** Start solo with your own Claude Code, Codex, OpenCode, Freebuff or Ollama CLI. Invite a friend when you want. One shared brain for ideas. Free, local voice dictation. No API keys, no per-seat fees.
 
-[![MIT License](https://img.shields.io/badge/license-MIT-22863a)](LICENSE)
+[![AGPL-3.0 License](https://img.shields.io/badge/license-AGPL--3.0-22863a)](LICENSE)
 [![Tauri v2](https://img.shields.io/badge/Tauri-v2-24c8db?logo=tauri)](https://v2.tauri.app/)
 [![Windows and macOS](https://img.shields.io/badge/desktop-Windows%20%2F%20macOS-526477)](#download-vibelobby)
-[![PRs welcome](https://img.shields.io/badge/PRs-welcome-8250df)](#contributing--mit-license)
+[![PRs welcome](https://img.shields.io/badge/PRs-welcome-8250df)](#contributing)
 
 [Download](#download-vibelobby) · [Why VibeLobby](#why-vibelobby) · [GitHub projects](#open-a-github-project) · [Challenges](#challenges-let-your-friend-challenge-the-code) · [Voice dictation](#local-voice-dictation) · [Co-op Brain](#the-co-op-brain) · [Architecture](docs/ARCHITECTURE.md)
 
 ## Download VibeLobby
 
-[![Download for Mac](https://img.shields.io/badge/Download%20for%20Mac-DMG-24292f?style=for-the-badge&logo=apple)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.4.0/VibeLobby_0.4.0_universal.dmg)
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-EXE-0078d4?style=for-the-badge&logo=windows)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.4.0/VibeLobby_0.4.0_x64-setup.exe)
+[![Download for Mac](https://img.shields.io/badge/Download%20for%20Mac-DMG-24292f?style=for-the-badge&logo=apple)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.5.0/VibeLobby_0.5.0_universal.dmg)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-EXE-0078d4?style=for-the-badge&logo=windows)](https://github.com/arbhlabs/VibeLobby/releases/download/v0.5.0/VibeLobby_0.5.0_x64-setup.exe)
 
-- **Mac (Apple Silicon and Intel):** open the DMG and drag VibeLobby into Applications. The preview is not notarized, so on first launch use right-click → Open.
+- **Mac (Apple Silicon and Intel):** open the DMG and drag VibeLobby into Applications. The preview is not notarized, so macOS blocks the first launch. Allow it once in System Settings → Privacy & Security → Open Anyway. If macOS calls the app damaged, run `xattr -dr com.apple.quarantine /Applications/VibeLobby.app`.
 - **Windows (x64):** run the installer and follow the setup prompts.
 - **Linux:** in development. The stack is cross-platform; a Linux build is not shipped yet.
 
@@ -42,7 +42,7 @@ VibeLobby is the shared live state your agents actually read and act on. Each pe
 | Good solo | Awkward | Yes, for code | **Yes — chat-first cockpit from second one** |
 | Shared ideas and decisions | Scroll forever | Issues and PRs | **Co-op Brain file in your repo, synced live** |
 | Voice input | Paid add-ons | No | **Built-in local dictation, free** |
-| Price | Per seat | Per seat for teams | **Free, MIT, bring your own CLI login** |
+| Price | Per seat | Per seat for teams | **Free, open source, bring your own CLI login** |
 
 **The pitch in one line:** open the app and you are already coding solo with your agent. Add people when you want — no lobby to set up first, no room to leave your work for. While you are together, the app does the glue work in code: it watches files, warns about edit conflicts, shares the brain, and pushes the branch in one click.
 
@@ -114,7 +114,7 @@ VibeLobby adds that layer without replacing any CLI:
 - Each person runs the real CLI on their own computer, with their own login, skills, MCPs and files.
 - A small relay shares presence, challenges, answers, the Co-op Brain, the timer and file locks in milliseconds.
 - Any CLI that runs in a terminal works today, Freebuff included.
-- Free and MIT licensed. No accounts, no API keys, no per-seat fee.
+- Free and open source (AGPL-3.0). No accounts, no API keys, no per-seat fee.
 
 We are looking for a launch partner: an agent company that wants co-op as a first-class feature. Read [docs/PITCH.md](docs/PITCH.md) for the short pitch, the live demo script and what a Freebuff integration could look like.
 
@@ -204,6 +204,14 @@ npm run build
 
 </details>
 
-## Contributing & MIT License
+## Contributing
 
-PRs are welcome. For bugs, include your OS, the relay you used, and steps to reproduce. Read the [architecture notes](docs/ARCHITECTURE.md) before opening a PR. VibeLobby is released under the [MIT License](LICENSE).
+PRs are welcome. For bugs, include your OS, the relay you used, and steps to reproduce. Read the [architecture notes](docs/ARCHITECTURE.md) before opening a PR.
+
+## License
+
+VibeLobby is open source under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). See `LICENSE`.
+
+For a commercial license that does not use the AGPL, see `LICENSE-COMMERCIAL.md`.
+The name and logo are trademarks: see `TRADEMARK.md`.
+Contributions need the agreement in `CLA.md` and a `Signed-off-by` line on every commit.

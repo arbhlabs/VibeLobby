@@ -1,7 +1,7 @@
 {
   "name": "vibelobby",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "engines": {
     "node": ">=22.18.0"
@@ -17,7 +17,9 @@
     "tauri": "tauri",
     "relay": "node relay/local-server.mjs",
     "check:relay": "tsc --noEmit -p relay",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "prepare": "node scripts/install-hooks.mjs",
+    "mcp": "node mcp/vibelobby.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
@@ -44,5 +46,6 @@
     "tailwindcss": "^4",
     "typescript": "~5.9.3",
     "vite": "^8"
-  }
+  },
+  "license": "AGPL-3.0-or-later"
 }

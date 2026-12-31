@@ -8,7 +8,7 @@ Coding agents are very good at one person working with one model on one computer
 
 Popular coding agent CLIs ship single-user sessions. None of them ships a live room where two people, and the agents those people run, share the same state.
 
-## What is live today (v0.4.0)
+## What is live today (v0.5.0)
 
 - **Desktop app** for Windows and macOS (Linux in development), built with Tauri and React. It runs the real local CLIs: Claude Code, Codex, OpenCode, Ollama, OpenDev, GitHub Copilot, Anti-Gravity, Freebuff and any custom command.
 - **Solo first.** The app opens straight into your project. Invite a friend when you want; your agent session keeps running.
@@ -18,7 +18,7 @@ Popular coding agent CLIs ship single-user sessions. None of them ships a live r
 - **Co-op Brain.** Shared ideas, decisions and handoffs in one Markdown file in the repo. Live synced in a room, in git otherwise.
 - **Local voice dictation.** Press the mic and talk. A local Whisper model turns speech into text on your computer. Free, offline after one download, no WhisperFlow-style subscription.
 - **Round tools.** Soft file-edit warnings, a shared Build Battle timer, Chaos Mode, one-click push branch, session log export, and an open-a-GitHub-repo flow on the start screen.
-- **Free and MIT licensed.**
+- **Free and open source (AGPL-3.0).**
 
 ## The two-minute demo
 
@@ -56,7 +56,7 @@ What a partnership could look like:
 ## What is honest about today's state
 
 - There is no hosted public relay yet. Rooms use a local relay or a relay the user deploys in two minutes on Cloudflare.
-- The macOS build is built by CI and not notarized, so first launch needs right-click -> Open.
+- The macOS build is built by CI and not notarized, so the first launch has to be allowed in System Settings > Privacy & Security.
 - Full-screen terminal agents (Freebuff) cannot signal the end of a turn yet, so their challenge answers are pasted in by hand. Agent Chat agents (Claude Code, Codex, OpenCode and custom commands) post their replies automatically.
 - Linux is in development and not shipped.
 - VibeLobby is an independent project by @arbhlabs. This document is the pitch, not a claim of any existing partnership.

@@ -3,6 +3,7 @@ import { Download, Monitor, RefreshCw, Send, Users } from "lucide-react";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { loopback } from "./LobbyScreen";
+import type { AgentNote } from "../types/protocol";
 
 export type Line = {
   time: string;
@@ -18,6 +19,7 @@ export function RoomChat({
   chat,
   online,
   notice,
+  notes = [],
 }: {
   log: Line[];
   count: number;
@@ -25,6 +27,7 @@ export function RoomChat({
   chat: (text: string) => boolean;
   online: boolean;
   notice: (message: string) => void;
+  notes?: AgentNote[];
 }) {
   const [text, compose] = useState("");
   const feed = useRef<HTMLDivElement>(null);
@@ -33,6 +36,7 @@ export function RoomChat({
     const el = feed.current;
     if (el && follow.current) el.scrollTop = el.scrollHeight;
   }, [count]);
+  const messages = log.slice(-500).filter(line => !line.action);
   async function download() {
     try {
       const file = await save({
@@ -42,7 +46,7 @@ export function RoomChat({
       if (file) {
         await writeTextFile(
           file,
-          JSON.stringify({ room: code, events: log }, null, 2),
+          JSON.stringify({ room: code, events: log, agentNotes: notes }, null, 2),
         );
         notice("Session log saved.");
       }
@@ -76,26 +80,19 @@ export function RoomChat({
           follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {!count && (
+        {!messages.length && (
           <div className="feed-empty">
             <p>
               {online
-                ? "No room activity yet. Say hi to your teammate below — your AI agent lives in the Agent Chat tab."
+                ? "Chat with teammates here. Use Team activity for agent tasks."
                 : "Waiting for the relay…"}
             </p>
           </div>
         )}
-        {log.slice(-500).map((line, i) => (
-          <div
-            className={"event" + (line.action === "" ? " chat-line" : "")}
-            key={Math.max(0, count - 500) + i}
-          >
+        {messages.map((line, i) => (
+          <div className="event chat-line" key={line.time + i}>
             <time className="mono">{new Date(line.time).toLocaleTimeString("en-GB")}</time>
-            <div>
-              <strong>{line.player}</strong>
-              {line.action ? " " + line.action + " " : ": "}
-              <span className={line.action === "edited" ? "mono" : ""}>{line.text}</span>
-            </div>
+            <div><strong>{line.player}</strong> <span>{line.text}</span></div>
           </div>
         ))}
       </div>
@@ -111,7 +108,7 @@ export function RoomChat({
       >
         <input
           aria-label="Message teammates"
-          placeholder={online ? "Message teammates (not your AI agent)…" : "Room chat offline"}
+          placeholder={online ? "Message teammates…" : "Room chat offline"}
           maxLength={4096}
           disabled={!online}
           value={text}

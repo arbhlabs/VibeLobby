@@ -5,11 +5,11 @@ import test from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import React from "react";
 import { act, create } from "react-test-renderer";
-import { WebSocket } from "ws";
+import { WebSocket, WebSocketServer } from "ws";
 import { unstable_dev } from "wrangler";
-import { serverMessage } from "../src/types/protocol.ts";
+import { emptyRoom, PROBE_TIMEOUT_MS, serverMessage } from "../src/types/protocol.ts";
 import { Room, route } from "../relay/src/room.ts";
-import { updateLocks, useRoomSocket } from "../src/hooks/useRoomSocket.ts";
+import { retryDelay, updateLocks, useRoomSocket } from "../src/hooks/useRoomSocket.ts";
 
 const player = id => ({ id, name: id, status: "active" });
 const join = id => ({ type: "join", player: player(id) });
@@ -66,6 +66,7 @@ async function exercise(t, base) {
   assert.deepEqual(snapB, {
     players: [{ ...player("a"), status: "idle" }, player("b")],
     bus: "ready ✓", timer, chaos: "swap",
+    agentFeed: [],
   });
   assert.equal((await a.next("join")).playerId, "b");
   b.send({ type: "challenge_answer", id: "c_1", answer: "  It is solo first.  " });
@@ -85,6 +86,17 @@ async function exercise(t, base) {
     assert.equal((await a.next(msg.type)).playerId, "b");
     await b.next(msg.type);
   }
+  b.send({ type: "team_prompt", id: "task", text: "Review this" });
+  const task = (await a.next("agent_note")).note;
+  assert.equal(task.kind, "prompt");
+  assert.equal((await b.next("agent_note")).note.id, task.id);
+  for (const [client, id, kind] of [[a, "progress", "thought"], [a, "one", "reply"], [b, "two", "reply"]]) {
+    client.send({ type: "agent_note", note: { ...task, id, kind, text: id, owner: "fake" } });
+    const event = await a.next("agent_note");
+    assert.equal(event.note.from, client === a ? "a" : "b");
+    assert.notEqual(event.note.owner, "fake");
+    assert.deepEqual((await b.next("agent_note")).note, event.note);
+  }
   b.ws.close();
   assert.equal((await a.next("leave")).playerId, "b");
   const bad = await client(t, base, "ABC");
@@ -94,6 +106,7 @@ async function exercise(t, base) {
   c.send(join("c"));
   const snapC = (await c.next("snapshot")).state;
   assert.equal(snapC.bus, "ready ✓");
+  assert.deepEqual(snapC.agentFeed.map(n => n.id), ["task", "progress", "one", "two"]);
   assert.equal(snapC.challenges.length, 1);
   assert.equal(snapC.challenges[0].answer, "It is solo first.");
   assert.equal(snapC.challenges[0].resolved, true);
@@ -117,12 +130,23 @@ test("Node relay, hook reconnect and cleanup", { timeout: 25000 }, async t => {
   assert.equal(health.headers.get("access-control-allow-origin"), "*");
   assert.deepEqual(await health.json(), { ok: true });
   await exercise(t, base);
+  // The old socket holds the session ID, never closes and never answers the
+  // probe (a sleeping laptop or half-open connection). The relay evicts it
+  // after a bounded wait and the new connection recovers on its own.
+  const previous = await client(t, base, "hook");
+  previous.send(join("probe"));
+  await previous.next("snapshot");
   let current;
   function Probe() { current = useRoomSocket("hook", player("probe")); return null; }
   let view;
   act(() => { view = create(React.createElement(Probe)); });
   t.after(() => act(() => view.unmount()));
+  const closed = once(previous.ws, "close");
   await until(() => current.status === "connected");
+  assert.equal((await closed)[0], 4001);
+  assert.equal(current.room.players.length, 1);
+  assert.ok(current.lastSyncAt > 0);
+  assert.equal(current.nextRetryAt, null);
   assert.ok(current.touchFile("src/index.ts"));
   await until(() => current.locks.length === 1);
   assert.equal(current.events.at(-1).type, "file_touch");
@@ -131,12 +155,199 @@ test("Node relay, hook reconnect and cleanup", { timeout: 25000 }, async t => {
   await until(() => current.status === "reconnecting");
   assert.equal(current.chat("offline"), false);
   assert.equal(current.locks.length, 0);
+  assert.ok(current.nextRetryAt >= Date.now());
+  assert.ok(current.attempt >= 1);
   process = local();
   await once(process.stdout, "data");
+  // The Reconnect action skips the remaining backoff.
+  act(() => current.reconnectNow());
   await until(() => current.status === "connected");
   assert.equal(current.room.players.length, 1);
   act(() => current.leave());
   assert.equal(current.status, "offline");
+});
+
+test("stale socket is evicted after a bounded probe; a live one keeps its seat", { timeout: 10000 }, async () => {
+  // 1. Silent old socket: never answers the probe and never closes.
+  const room = new Room();
+  const oldInbox = [];
+  const oldClosed = [];
+  const oldPeer = {
+    send: raw => oldInbox.push(JSON.parse(raw)),
+    close: (code, reason) => oldClosed.push([code, reason]),
+  };
+  const otherInbox = [];
+  const otherPeer = { send: raw => otherInbox.push(JSON.parse(raw)), close: () => assert.fail("other player closed") };
+  room.receive(oldPeer, JSON.stringify(join("a")));
+  assert.equal(oldInbox.at(-1).type, "snapshot");
+  room.receive(otherPeer, JSON.stringify(join("b")));
+  const newcomerInbox = [];
+  const newcomerClosed = [];
+  const newcomer = {
+    send: raw => newcomerInbox.push(JSON.parse(raw)),
+    close: (code, reason) => newcomerClosed.push([code, reason]),
+  };
+  const started = Date.now();
+  room.receive(newcomer, JSON.stringify(join("a")));
+  assert.equal(oldInbox.at(-1).type, "probe");
+  assert.equal(newcomerInbox.length, 0, "admitted only after the probe window");
+  assert.equal(serverMessage.parse(otherInbox.at(-1)).type, "snapshot");
+  await sleep(PROBE_TIMEOUT_MS + 150);
+  assert.ok(Date.now() - started >= PROBE_TIMEOUT_MS - 20);
+  const snap = serverMessage.parse(newcomerInbox.at(-1));
+  assert.equal(snap.type, "snapshot");
+  assert.deepEqual(snap.state.players.map(p => p.id).sort(), ["a", "b"]);
+  assert.deepEqual(oldClosed, [[4001, "Session replaced"]]);
+  assert.equal(newcomerClosed.length, 0);
+  // The different player id was never probed, closed or removed.
+  assert.ok(!otherInbox.some(m => m.type === "probe"));
+  const seenByOther = otherInbox.slice(1).map(m => serverMessage.parse(m).type);
+  assert.deepEqual(seenByOther, ["leave", "join"]);
+  assert.equal(serverMessage.parse(otherInbox[1]).playerId, "a");
+});
+
+test("a live holder answers the probe and keeps the seat (two windows)", { timeout: 10000 }, async () => {
+  const room = new Room();
+  const liveInbox = [];
+  const liveClosed = [];
+  const live = {
+    send: raw => liveInbox.push(JSON.parse(raw)),
+    close: (code, reason) => liveClosed.push([code, reason]),
+  };
+  room.receive(live, JSON.stringify(join("a")));
+  const waitingClosed = [];
+  const waitingInbox = [];
+  const waiting = {
+    send: raw => waitingInbox.push(JSON.parse(raw)),
+    close: (code, reason) => waitingClosed.push([code, reason]),
+  };
+  room.receive(waiting, JSON.stringify(join("a")));
+  const probe = liveInbox.at(-1);
+  assert.equal(probe.type, "probe");
+  assert.equal(waitingInbox.length, 0, "the newcomer waits while the holder is asked");
+  // A wrong nonce from another socket changes nothing.
+  const strangerClosed = [];
+  const stranger = { send: () => {}, close: (code, reason) => strangerClosed.push([code, reason]) };
+  room.receive(stranger, JSON.stringify(join("c")));
+  room.receive(stranger, JSON.stringify({ type: "probe_ack", nonce: "wrong" }));
+  assert.deepEqual(strangerClosed, []);
+  assert.equal(waitingClosed.length, 0);
+  assert.equal(waitingInbox.length, 0);
+  // The live window answers and keeps the seat.
+  room.receive(live, JSON.stringify({ type: "probe_ack", nonce: probe.nonce }));
+  assert.deepEqual(waitingClosed, [[1008, "Player already joined"]]);
+  assert.equal(waitingInbox.length, 0);
+  assert.deepEqual(liveClosed, []);
+  await sleep(PROBE_TIMEOUT_MS + 100);
+  assert.deepEqual(liveClosed, [], "live window is never evicted");
+  // The live holder still owns the room.
+  let heard;
+  const watcher = { send: raw => { heard = JSON.parse(raw); }, close: () => {} };
+  room.receive(watcher, JSON.stringify(join("b")));
+  liveInbox.length = 0;
+  room.receive(live, JSON.stringify({ type: "chat", text: "still here" }));
+  assert.equal(liveInbox.at(-1).text, "still here");
+  assert.equal(JSON.parse(JSON.stringify(heard)).text, "still here");
+  assert.deepEqual(strangerClosed, []);
+});
+
+test("two windows with the same identity: the live one keeps the seat", { timeout: 15000 }, async t => {
+  const process = local();
+  t.after(() => process.kill());
+  await once(process.stdout, "data");
+  let first, second;
+  function One() { first = useRoomSocket("twins", player("twin")); return null; }
+  function Two() { second = useRoomSocket("twins", player("twin")); return null; }
+  let a, b;
+  act(() => { a = create(React.createElement(One)); });
+  t.after(() => act(() => a.unmount()));
+  await until(() => first.status === "connected");
+  act(() => { b = create(React.createElement(Two)); });
+  await until(() => second.status === "reconnecting");
+  assert.match(second.error, /still held by an earlier connection/);
+  assert.ok(second.nextRetryAt > Date.now());
+  assert.equal(first.status, "connected");
+  assert.equal(first.room.players.length, 1);
+  assert.equal(first.error, null);
+  act(() => b.unmount());
+});
+
+test("switching agent on the same session rejoins as the new agent", { timeout: 15000 }, async t => {
+  const process = local();
+  t.after(() => process.kill());
+  await once(process.stdout, "data");
+  let current;
+  function Probe({ agent }) {
+    current = useRoomSocket("switch", { id: "p-switch", name: "P", agent, status: "active" });
+    return null;
+  }
+  let view;
+  act(() => { view = create(React.createElement(Probe, { agent: "claude" })); });
+  t.after(() => act(() => view.unmount()));
+  await until(() => current.status === "connected");
+  assert.equal(current.room.players[0].agent, "claude");
+  act(() => view.update(React.createElement(Probe, { agent: "codex" })));
+  await until(() => current.status === "connected" && current.room.players[0]?.agent === "codex");
+  assert.equal(current.room.players.length, 1);
+});
+
+async function fakeRelay(mode) {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await once(wss, "listening");
+  let connections = 0;
+  const seen = [];
+  wss.on("connection", ws => {
+    connections += 1;
+    ws.on("message", data => {
+      const msg = JSON.parse(data.toString());
+      seen.push(msg.type);
+      if (msg.type === "join") ws.send(JSON.stringify({ type: "snapshot", state: emptyRoom(), timestamp: Date.now() }));
+      // The relay answers ping with pong; in "silent" mode (a frozen machine) it sends nothing.
+      if (mode === "live" && msg.type === "ping") ws.send(JSON.stringify({ type: "pong", timestamp: Date.now() }));
+    });
+    if (mode === "live") ws.send(JSON.stringify({ type: "probe", nonce: "abc123", timestamp: Date.now() }));
+  });
+  return { wss, seen, url: "ws://127.0.0.1:" + wss.address().port, count: () => connections };
+}
+
+test("sleep/resume: a silent socket is detected and replaced", { timeout: 15000 }, async t => {
+  const relay = await fakeRelay("silent");
+  t.after(() => relay.wss.close());
+  let current;
+  function Probe() {
+    current = useRoomSocket("sleep", player("sleeper"), relay.url, undefined, { heartbeatMs: 40, silenceMs: 120 });
+    return null;
+  }
+  let view;
+  act(() => { view = create(React.createElement(Probe)); });
+  t.after(() => act(() => view.unmount()));
+  await until(() => current.status === "connected");
+  await until(() => relay.seen.includes("ping"));
+  await until(() => relay.count() >= 2);
+  await until(() => current.status === "connected");
+  assert.ok(current.lastSyncAt > 0);
+});
+
+test("a responsive socket answers probes and stays connected", { timeout: 15000 }, async t => {
+  const relay = await fakeRelay("live");
+  t.after(() => relay.wss.close());
+  let current;
+  function Probe() {
+    current = useRoomSocket("awake", player("awake"), relay.url, undefined, { heartbeatMs: 30, silenceMs: 120 });
+    return null;
+  }
+  let view;
+  act(() => { view = create(React.createElement(Probe)); });
+  t.after(() => act(() => view.unmount()));
+  await until(() => current.status === "connected");
+  await sleep(350);
+  assert.equal(relay.count(), 1);
+  assert.equal(current.status, "connected");
+  assert.ok(relay.seen.includes("probe_ack"));
+  assert.ok(relay.seen.filter(t => t === "ping").length >= 3, "heartbeat is ping/pong");
+  assert.ok(!relay.seen.includes("presence"), "heartbeat no longer uses presence");
+  assert.equal(retryDelay(0), 500);
+  assert.equal(retryDelay(10), 15000);
 });
 
 test("Worker and SQLite Durable Object on workerd", { timeout: 30000 }, async t => {

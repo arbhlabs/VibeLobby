@@ -15,6 +15,7 @@ export const presetIds = [
   "codex",
   "opencode",
   "ollama",
+  "openrouter",
   "opendevin",
   "copilot",
   "antigravity",
@@ -77,6 +78,15 @@ export const presets: Preset[] = [
     placeholder: "Ask Ollama to build…",
     defaultEnvKey: "OLLAMA_MODELS",
     configFolder: "~/.ollama/models",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter Free",
+    subtitle: "Cloud models · free router",
+    command: "",
+    placeholder: "Ask OpenRouter Free…",
+    defaultEnvKey: "OPENROUTER_API_KEY",
+    configFolder: "~/.config/openrouter",
   },
   {
     id: "opendevin",
@@ -167,6 +177,15 @@ export function relayAgent(id: PresetId): Agent {
   return relayAgents.includes(id as Agent) ? (id as Agent) : "custom";
 }
 
+/**
+ * What the session must become after picking an agent. All four fields move
+ * together: a leftover preset would keep showing, and sharing, the old agent.
+ */
+export function agentChoice(profile: AgentProfile | null, preset: PresetId) {
+  const target = profile?.agentId ?? preset;
+  return { agent: relayAgent(target), preset: target, profileId: profile?.id ?? "", profile };
+}
+
 export function profileId() {
   const uuid = globalThis.crypto?.randomUUID?.();
   return "p_" + (uuid ? uuid.replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14));
@@ -230,8 +249,8 @@ export function envEntries(env: Record<string, string> | undefined): [string, st
 }
 
 /**
- * `$env:CODEX_HOME='C:\Users\Aaron\.codex-2'; ` on Windows,
- * `CODEX_HOME='/Users/aaron/.codex-2' ` on macOS/Linux. Empty when there is
+ * `$env:CODEX_HOME='C:\Users\sam\.codex-2'; ` on Windows,
+ * `CODEX_HOME='/Users/sam/.codex-2' ` on macOS/Linux. Empty when there is
  * nothing to set.
  */
 export function buildEnvPrefix(env: Record<string, string> | undefined, platform: Platform) {
