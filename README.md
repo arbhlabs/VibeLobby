@@ -105,6 +105,10 @@ Your friend can push back on the code and the ideas from inside the lobby.
 
 Challenges stay in the room, so people who join later see open and answered challenges too. The answer box has a 4,000-character limit; long replies are cut with a marker that points to Agent Chat. Full-screen terminal agents (Freebuff) cannot signal the end of a turn, so for those you paste the answer in the card yourself.
 
+## Agent link: keep working while your friend is away
+
+One computer can take coding requests from a teammate's agent through the room, with nobody sitting at it. Claude Code does each request in a sandbox and pushes the result to its own branch. Only people who can push to the project can ask, and anyone in the room can turn it off with `@claude stop`. Setup and limits: [docs/AGENT-LINK.md](docs/AGENT-LINK.md).
+
 ## The co-op layer for AI coding agents
 
 Coding agent CLIs are built for one person at one keyboard. They are strong alone. They have no shared live room where two people and their agents see the same state.
